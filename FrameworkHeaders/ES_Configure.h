@@ -9,16 +9,7 @@
  History
  When           Who     What/Why
  -------------- ---     --------
- 12/19/16 20:19  jec     removed EVENT_CHECK_HEADER definition. This goes with
-                         the V2.3 move to a single wrapper for event checking
-                         headers
-  10/11/15 18:00 jec     added new event type ES_SHORT_TIMEOUT
-  10/21/13 20:54 jec     lots of added entries to bring the number of timers
-                         and services up to 16 each
- 08/06/13 14:10 jec      removed PostKeyFunc stuff since we are moving that
-                         functionality out of the framework and putting it
-                         explicitly into the event checking functions
- 01/15/12 10:03 jec      started coding
+ 11/08/26 11:00  BP     Added new event names ES_EventType_t
 *****************************************************************************/
 
 #ifndef ES_CONFIGURE_H
@@ -266,12 +257,29 @@ typedef enum
   ES_ENTRY_HISTORY,         /* example in HSMTemplate */
   ES_EXIT,                   /* example in HSMTemplate */
 
-  ES_KEY_A,                 /* signals that the 'A' key was pressed */
-  ES_KEY_B,                 /* signals that the 'B' key was pressed */
+  /*****************GameMangerSM Events*******************/
 
-  ES_NEW_CHARACTER,           /* signals that a new character was received from terminal */
-  ES_DISPLAY_READY,           /* signals that the display is ready for new data */
+  START_BTN_PRESS,
+  OVEN_READY,
+  FINAL_CUT_MADE,
+  
+  /*****************OvenSM Events*******************/
+  COOK_PAN_IN,
+  COOK_PAN_OUT,
+  NEW_PIZZA_COOKED,
+  
+  /*****************SlicerSM Events*******************/
+  NEW_PIZZA_TO_CUT,
+  CUT_COMPLETE,
+  FINAL_CUT_MADE,
 
+  /*****************KnifeSM Events*******************/
+  CUT_BTN_PRESS,
+  SLICER_READY,
+  CUT_PAN_MOVED,
+  KNIFE_REACH_TOP,
+  KNIFE_REACH_BOTTOM
+  
 }ES_EventType_t;
 
 /****************************************************************************/
