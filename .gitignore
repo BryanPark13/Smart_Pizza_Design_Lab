@@ -1,0 +1,67 @@
+# ============================================
+# .gitignore for ME218 (MPLAB X / XC32 / PIC32)
+# ============================================
+
+# ---- MPLAB X build output ----
+build/
+dist/
+debug/
+out/
+_build/
+.generated_files/
+
+# ---- MPLAB X generated / per-user project files ----
+# Keep nbproject/configurations.xml and nbproject/project.xml committed!
+nbproject/private/
+nbproject/Makefile-*
+nbproject/Package-*
+*.mk
+disassembly/
+
+# ---- MPLAB X + VS Code CMake builds ----
+cmake/**/.generated/*
+cmake/**/CMake*
+CMakeCache.txt
+CMakeFiles/
+
+# ---- Compiler / linker artifacts ----
+*.o
+*.d
+*.a
+*.p1
+*.pre
+*.hex
+*.elf
+*.cof
+*.map
+*.lst
+*.sym
+*.sdb
+*.obj
+*.i
+
+# ---- Editor / IDE settings (personal) ----
+.idea/
+*.swp
+*.swo
+*~
+
+# ---- OS junk ----
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+
+# ---- Logs and temp files ----
+*.log
+*.tmp
+*.bak
+
+# ---- CAD lock / backup files (if CAD lives in the repo) ----
+~$*
+*.bak
+*.SLDPRT.bak
+*.autosave
+
+# ---- Exceptions (keep these LAST so they win) ----
+!cmake/**/user.cmake
