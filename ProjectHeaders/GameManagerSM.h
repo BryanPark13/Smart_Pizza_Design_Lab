@@ -16,7 +16,7 @@
 // State definitions for use with the query function
 typedef enum
 {
-  InitPState, Welcome, SetupGame,
+  InitPState, Welcome, SetupGame, Countdown,
   PlayGame, GameOver
 }GameManagerSMState_t;
 
