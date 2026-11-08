@@ -1,19 +1,24 @@
+# 🍕 [Group 1] — ME218a Pizza Arcade Game
 
-# CHEF_Project_Code
+**Team:** [Bryan Park] · [Run Shi] · [Caleb Liow]
 
-## Getting Started
+---
 
-- Press **Ctrl + Shift + B** to build the project.
-- Open the Command Palette (**Ctrl + Shift + P**) and search for "MPLAB" to discover other available commands.
-- Need more help? Visit the [MPLAB support site](https://www.microchip.com/en-us/support/all) or the [MPLAB website](https://www.microchip.com).
-- Found a bug or have feedback? Open the Command Palette (**Ctrl + Shift + P**) and run
-  **MPLAB: Report Issue** to let us know.
+## Git workflow
 
-## Project Structure
+- **Never push directly to `main`.** `main` should always build and run the game.
+- One branch per feature: `git checkout -b display-service`
+- `git pull` on `main` before starting, and merge `main` into your branch often.
+- Merge through a pull request after a teammate takes a quick look.
+- Clear commit messages: "Add inactivity timeout to GameSM", not "stuff".
+- Before each checkoff: `git tag checkoff-1` then `git push --tags`
 
-- 📦 `_build` — The [CMake build tree](https://cmake.org/cmake/help/latest/manual/cmake.1.html#introduction-to-cmake-buildsystems); safe to delete, regenerated on next build.
-- 📦 `cmake` — Generated [CMake](https://cmake.org/) files; can be deleted if `user.cmake` has not been added.
-- 🚀 `out` — Final build artifacts.
-- ⚙️ `.vscode` — VS Code workspace configuration; see [VS Code docs](https://code.visualstudio.com/docs/getstarted/settings).
-- ⚙️ `.vscode\settings.json` — Workspace-specific settings.
-- 📝 `.vscode\CHEF_Project_Code.mplab.json` — The MPLAB project file. ❗ Should not be deleted.
+## Checkoff log
+| Checkoff | Date | Tag | Notes |
+|----------|------|-----|-------|
+| [Design review] | [MM/DD] | — | |
+| [Checkoff 1] | [MM/DD] | `checkoff-1` | |
+| [Final demo] | [MM/DD] | `final` | |
+
+## Known issues / TODO
+- [ ] [Item]
