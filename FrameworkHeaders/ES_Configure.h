@@ -24,7 +24,7 @@
 /****************************************************************************/
 // This macro determines that nuber of services that are *actually* used in
 // a particular application. It will vary in value from 1 to MAX_NUM_SERVICES
-#define NUM_SERVICES 2
+#define NUM_SERVICES 7
 
 /****************************************************************************/
 // These are the definitions for Service 0, the lowest priority service.
@@ -32,13 +32,14 @@
 // services are added in numeric sequence (1,2,3,...) with increasing
 // priorities
 // the header file with the public function prototypes
-#define SERV_0_HEADER "NEW_LED_Service.h"
+
+#define SERV_0_HEADER "GameManagerSM.h"
 // the name of the Init function
-#define SERV_0_INIT InitNewLEDService
+#define SERV_0_INIT InitGameManagerSM
 // the name of the run function
-#define SERV_0_RUN RunNewLEDService
+#define SERV_0_RUN RunGameManagerSM
 // How big should this services Queue be?
-#define SERV_0_QUEUE_SIZE 12
+#define SERV_0_QUEUE_SIZE 10
 
 /****************************************************************************/
 // The following sections are used to define the parameters for each of the
@@ -48,11 +49,11 @@
 // These are the definitions for Service 1
 #if NUM_SERVICES > 1
 // the header file with the public function prototypes
-#define SERV_1_HEADER "NEW_Print_Service.h"
+#define SERV_1_HEADER "OvenSM.h"
 // the name of the Init function
-#define SERV_1_INIT InitNewPrintService
+#define SERV_1_INIT InitOvenSM
 // the name of the run function
-#define SERV_1_RUN RunNewPrintService
+#define SERV_1_RUN RunOvenSM
 // How big should this services Queue be?
 #define SERV_1_QUEUE_SIZE 5
 #endif
@@ -61,11 +62,11 @@
 // These are the definitions for Service 2
 #if NUM_SERVICES > 2
 // the header file with the public function prototypes
-#define SERV_2_HEADER "TestHarnessService2.h"
+#define SERV_2_HEADER "SlicerSM.h"
 // the name of the Init function
-#define SERV_2_INIT InitTestHarnessService2
+#define SERV_2_INIT InitSlicerSM
 // the name of the run function
-#define SERV_2_RUN RunTestHarnessService2
+#define SERV_2_RUN RunSlicerSM
 // How big should this services Queue be?
 #define SERV_2_QUEUE_SIZE 3
 #endif
@@ -74,11 +75,11 @@
 // These are the definitions for Service 3
 #if NUM_SERVICES > 3
 // the header file with the public function prototypes
-#define SERV_3_HEADER "TestHarnessService3.h"
+#define SERV_3_HEADER "KnifeSM.h"
 // the name of the Init function
-#define SERV_3_INIT InitTestHarnessService3
+#define SERV_3_INIT InitKnifeSM
 // the name of the run function
-#define SERV_3_RUN RunTestHarnessService3
+#define SERV_3_RUN RunKnifeSM
 // How big should this services Queue be?
 #define SERV_3_QUEUE_SIZE 3
 #endif
@@ -87,11 +88,11 @@
 // These are the definitions for Service 4
 #if NUM_SERVICES > 4
 // the header file with the public function prototypes
-#define SERV_4_HEADER "TestHarnessService4.h"
+#define SERV_4_HEADER "NeoPixelStripService.h"
 // the name of the Init function
-#define SERV_4_INIT InitTestHarnessService4
+#define SERV_4_INIT InitNeoPixelStripService
 // the name of the run function
-#define SERV_4_RUN RunTestHarnessService4
+#define SERV_4_RUN RunNeoPixelStripService
 // How big should this services Queue be?
 #define SERV_4_QUEUE_SIZE 3
 #endif
@@ -100,11 +101,11 @@
 // These are the definitions for Service 5
 #if NUM_SERVICES > 5
 // the header file with the public function prototypes
-#define SERV_5_HEADER "TestHarnessService5.h"
+#define SERV_5_HEADER "GameDisplayService.h"
 // the name of the Init function
-#define SERV_5_INIT InitTestHarnessService5
+#define SERV_5_INIT InitGameDisplayService
 // the name of the run function
-#define SERV_5_RUN RunTestHarnessService5
+#define SERV_5_RUN RunGameDisplayService
 // How big should this services Queue be?
 #define SERV_5_QUEUE_SIZE 3
 #endif
@@ -113,11 +114,11 @@
 // These are the definitions for Service 6
 #if NUM_SERVICES > 6
 // the header file with the public function prototypes
-#define SERV_6_HEADER "TestHarnessService6.h"
+#define SERV_6_HEADER "SoundService.h"
 // the name of the Init function
-#define SERV_6_INIT InitTestHarnessService6
+#define SERV_6_INIT InitSoundService
 // the name of the run function
-#define SERV_6_RUN RunTestHarnessService6
+#define SERV_6_RUN RunSoundService
 // How big should this services Queue be?
 #define SERV_6_QUEUE_SIZE 3
 #endif
@@ -261,7 +262,6 @@ typedef enum
 
   START_BTN_PRESS,
   OVEN_READY,
-  FINAL_CUT_MADE,
   
   /*****************OvenSM Events*******************/
   COOK_PAN_IN,
@@ -279,6 +279,14 @@ typedef enum
   CUT_PAN_MOVED,
   KNIFE_REACH_TOP,
   KNIFE_REACH_BOTTOM
+
+  /*****************GameDisplayService Events*******************/
+
+
+  /*****************NeoPixelStripService Events*******************/
+
+
+  /*****************SoundService Events*******************/
   
 }ES_EventType_t;
 
@@ -323,10 +331,11 @@ typedef enum
 // Unlike services, any combination of timers may be used and there is no
 // priority in servicing them
 #define TIMER_UNUSED ((pPostFunc)0)
-#define TIMER0_RESP_FUNC PostNewPrintService
-#define TIMER1_RESP_FUNC TIMER_UNUSED
-#define TIMER2_RESP_FUNC TIMER_UNUSED
-#define TIMER3_RESP_FUNC TIMER_UNUSED
+#define TIMER0_RESP_FUNC PostToGameManagerSM
+#define TIMER1_RESP_FUNC PostToGameManagerSM
+#define TIMER2_RESP_FUNC PostToGameManagerSM
+#define TIMER3_RESP_FUNC PostToGameManagerSM
+
 #define TIMER4_RESP_FUNC TIMER_UNUSED
 #define TIMER5_RESP_FUNC TIMER_UNUSED
 #define TIMER6_RESP_FUNC TIMER_UNUSED
@@ -347,7 +356,10 @@ typedef enum
 // the timer number matches where the timer event will be routed
 // These symbolic names should be changed to be relevant to your application
 
-#define SERVICE0_TIMER 15
+#define COUNTDOWN_TIMER      0
+#define GAME_TICK_TIMER      1
+#define INACTIVITY_TIMER     2
+#define GAMEOVER_HOLD_TIMER  3
 
 
 #endif /* ES_CONFIGURE_H */
