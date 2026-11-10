@@ -278,13 +278,24 @@ typedef enum
   SLICER_READY,
   CUT_PAN_MOVED,
   KNIFE_REACH_TOP,
-  KNIFE_REACH_BOTTOM
+  KNIFE_REACH_BOTTOM,
 
   /*****************GameDisplayService Events*******************/
 
 
+  /*****************LEDMatrixService Events*******************/
+  UPDATE_DISPLAY,
+  DM_UPDATE_STEP,
+  DM_INIT_STEP,
+
   /*****************NeoPixelStripService Events*******************/
 
+  /*****************CookSingleLEDService Events*******************/
+  NEW_PIZZA,
+  NO_PIZZA,
+  GAME_OVER,
+
+  /*****************CutSingleLEDService Events*******************/
 
   /*****************SoundService Events*******************/
   

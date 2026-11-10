@@ -122,10 +122,6 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                 
                 CurrentState = Welcome;
             }
-            else if // Something to check if there's other user inputs, restart inactivity timer
-            {
-
-            }
         }
         break;
 
@@ -143,19 +139,6 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                     CurrentState = PlayGame;
                 }
             }
-        }
-        break;
-
-        case PlayGame:  // Play the game 
-        {
-
-        }
-        break;
-        
-
-        case GameOver: // When the 60 second timer runs out and the game ends
-        {
-
         }
         break;
 
