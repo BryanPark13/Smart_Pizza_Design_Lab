@@ -48,7 +48,8 @@
 /*---------------------------- Module Variables ---------------------------*/
 static GameManagerSMState_t CurrentState;
 static uint8_t MyPriority;
-static uint8_t CountdownTimer;
+static uint8_t CountdownTime = COUNTDOWN_SEC;
+
 /*------------------------------ Module Code ------------------------------*/
 
 /****************************************************************************
