@@ -1,5 +1,5 @@
 /****************************************************************************
- Header file for LEDMatrixService
+ Header file for GameDisplayService
 
  Handles the row-by-row copy of the shared display buffer (owned by the
  DM_Display HAL) out to the MAX7219 modules, without blocking the framework.

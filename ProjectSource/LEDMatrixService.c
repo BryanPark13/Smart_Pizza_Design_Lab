@@ -188,7 +188,7 @@ static void FinishUpdatePass(void)
     CurrentState         = LEDM_Idle;
     DoneEvent.EventType  = DISPLAY_UPDATE_COMPLETE;
     DoneEvent.EventParam = 0;
-    PostGameDisplayService(DoneEvent);
+    PostToGameDisplayService(DoneEvent);
   }
 }
 
@@ -202,10 +202,35 @@ static void PostSelf(ES_EventType_t EventType)
 
 static void InitDisplaySPI(void)
 {
-  /* TODO: Paste the same PIC32_SPI_HAL setup calls you used in Lab 3
-     Part 1.3 / Part 2 here (SPI1, leader mode, 16-bit transfers, the bit
-     time you validated on the logic analyzer, clock idle state / active edge
-     for the MAX7219, SS and SDO mapped to your display pins, then enable).
-     The DM_Display HAL assumes SPI is already running before the first
-     DM_TakeInitDisplayStep() call, which happens right after this. */
+  // Configure SPI
+  SPISetup_BasicConfig(SPI_SPI1);
+
+  // Set SPI1 to Leader Mode
+  SPISetup_SetLeader(SPI_SPI1, SPI_SMP_MID);
+
+  // Configure SS and SDO Pins
+  SPISetup_MapSSOutput(SPI_SPI1, SPI_RPA0);
+  SPISetup_MapSDOutput(SPI_SPI1, SPI_RPB2);
+
+  // Set Clock Configuration (CKP = 1, CKE = 0)
+  SPISetup_SetClockIdleState(SPI_SPI1, SPI_CLK_HI);
+  SPISetup_SetActiveEdge(SPI_SPI1, SPI_SECOND_EDGE);
+
+  // 16-Bit Transfer
+  SPISetup_SetXferWidth(SPI_SPI1, SPI_16BIT);
+
+  // Buffering
+  SPISetEnhancedBuffer(SPI_SPI1, true);
+
+  // Bit time to 100 kHz
+  SPISetup_SetBitTime(SPI_SPI1, 10000);
+
+  // Enable SPI
+  SPISetup_EnableSPI(SPI_SPI1);
+
+  // Initialize DM HAL
+  while (false == DM_TakeInitDisplayStep())
+  {
+    // wait for the display to be ready
+  }
 }

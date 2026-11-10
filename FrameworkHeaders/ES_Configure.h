@@ -24,7 +24,7 @@
 /****************************************************************************/
 // This macro determines that nuber of services that are *actually* used in
 // a particular application. It will vary in value from 1 to MAX_NUM_SERVICES
-#define NUM_SERVICES 7
+#define NUM_SERVICES 8
 
 /****************************************************************************/
 // These are the definitions for Service 0, the lowest priority service.
@@ -94,7 +94,7 @@
 // the name of the run function
 #define SERV_4_RUN RunNeoPixelStripService
 // How big should this services Queue be?
-#define SERV_4_QUEUE_SIZE 3
+#define SERV_4_QUEUE_SIZE 5
 #endif
 
 /****************************************************************************/
@@ -107,7 +107,7 @@
 // the name of the run function
 #define SERV_5_RUN RunGameDisplayService
 // How big should this services Queue be?
-#define SERV_5_QUEUE_SIZE 3
+#define SERV_5_QUEUE_SIZE 8
 #endif
 
 /****************************************************************************/
@@ -120,20 +120,20 @@
 // the name of the run function
 #define SERV_6_RUN RunSoundService
 // How big should this services Queue be?
-#define SERV_6_QUEUE_SIZE 3
+#define SERV_6_QUEUE_SIZE 8
 #endif
 
 /****************************************************************************/
 // These are the definitions for Service 7
 #if NUM_SERVICES > 7
 // the header file with the public function prototypes
-#define SERV_7_HEADER "TestHarnessService7.h"
+#define SERV_7_HEADER "LEDMatrixService.h"
 // the name of the Init function
-#define SERV_7_INIT InitTestHarnessService7
+#define SERV_7_INIT InitLEDMatrixService
 // the name of the run function
-#define SERV_7_RUN RunTestHarnessService7
+#define SERV_7_RUN RunLEDMatrixService
 // How big should this services Queue be?
-#define SERV_7_QUEUE_SIZE 3
+#define SERV_7_QUEUE_SIZE 8
 #endif
 
 /****************************************************************************/
@@ -281,7 +281,11 @@ typedef enum
   KNIFE_REACH_BOTTOM,
 
   /*****************GameDisplayService Events*******************/
-
+  GDS_NEW_STATE,
+  COUNTDOWN,
+  UPDATE_TIME,
+  UPDATE_SCORE,
+  DISPLAY_UPDATE_COMPLETE,
 
   /*****************LEDMatrixService Events*******************/
   UPDATE_DISPLAY,
@@ -348,7 +352,7 @@ typedef enum
 #define TIMER3_RESP_FUNC PostToGameManagerSM
 #define TIMER4_RESP_FUNC PostToGameManagerSM
 
-#define TIMER5_RESP_FUNC TIMER_UNUSED
+#define TIMER5_RESP_FUNC PostToGameDisplayService
 #define TIMER6_RESP_FUNC TIMER_UNUSED
 #define TIMER7_RESP_FUNC TIMER_UNUSED
 #define TIMER8_RESP_FUNC TIMER_UNUSED
@@ -372,6 +376,8 @@ typedef enum
 #define GAME_TICK_TIMER      2
 #define INACTIVITY_TIMER     3
 #define GAMEOVER_HOLD_TIMER  4
+
+#define SCROLL_TIMER 5
 
 
 #endif /* ES_CONFIGURE_H */
