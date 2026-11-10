@@ -15,7 +15,7 @@
 // State definitions for use with the query function
 typedef enum
 {
-  NPSS_Welcome, NPSS_PlayGame, NPSS_GameOver
+  NPSS_InitPState, NPSS_Welcome, NPSS_PlayGame, NPSS_GameOver
 }NeoPixelStripServiceState_t;
 
 // Public Function Prototypes
