@@ -258,54 +258,65 @@ typedef enum
   ES_ENTRY_HISTORY,         /* example in HSMTemplate */
   ES_EXIT,                   /* example in HSMTemplate */
 
-  /*****************GameMangerSM Events*******************/
 
+  /*****************User Events*******************/
   START_BTN_PRESS,
-  OVEN_READY,
-  UPDATE_SCORE,
-  UPDATE_TIME,
-  COUNTDOWN,
-  GAME_START,
-  
-  /*****************OvenSM Events*******************/
+  CUT_BTN_PRESS,
+  CUT_PAN_MOVED,
   COOK_PAN_IN,
   COOK_PAN_OUT,
-  NEW_PIZZA_COOKED,
+
+  /* SM or Service that posts the event owns it */
+
+  /*****************GameMangerSM Events*******************/
+
+  GAME_SETUP,
+  GAME_START,
+  UPDATE_SCORE,
+  UPDATE_TIME,
+  COUNTDOWN,
+  GAME_OVER,
+
   
+  /*****************OvenSM Events*******************/
+  OVEN_READY,
+  NEW_PIZZA_COOKED,
+  NEW_PIZZA,
+  NO_PIZZA,
+
   /*****************SlicerSM Events*******************/
+  SLICER_READY,
   NEW_PIZZA_TO_CUT,
-  CUT_COMPLETE,
   FINAL_CUT_MADE,
+  PIZZA_CUT_DONE,
+  ONE_CUT,
+  TWO_CUT,
+  THREE_CUT,
+  FOUR_CUT,
 
   /*****************KnifeSM Events*******************/
-  CUT_BTN_PRESS,
-  SLICER_READY,
-  CUT_PAN_MOVED,
   KNIFE_REACH_TOP,
   KNIFE_REACH_BOTTOM,
+  CUT_COMPLETE,
 
   /*****************GameDisplayService Events*******************/
+  UPDATE_DISPLAY,
   GDS_NEW_STATE,
-  COUNTDOWN,
-  UPDATE_TIME,
-  UPDATE_SCORE,
-  DISPLAY_UPDATE_COMPLETE,
+
 
   /*****************LEDMatrixService Events*******************/
-  UPDATE_DISPLAY,
   DM_UPDATE_STEP,
   DM_INIT_STEP,
+  DISPLAY_UPDATE_COMPLETE,
 
   /*****************NeoPixelStripService Events*******************/
 
   /*****************CookSingleLEDService Events*******************/
-  NEW_PIZZA,
-  NO_PIZZA,
-  GAME_OVER,
 
   /*****************CutSingleLEDService Events*******************/
 
   /*****************SoundService Events*******************/
+  SOUND_COMPLETE
   
 }ES_EventType_t;
 

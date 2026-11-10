@@ -17,13 +17,39 @@
 ****************************************************************************/
 
 /*----------------------------- Include Files -----------------------------*/
+#include <stdlib.h>     /* rand, srand */
+#include <xc.h>         /* for the IR sensor pin read in IsPanInOven() */
+
 #include "ES_Configure.h"
 #include "ES_Framework.h"
 #include "OvenSM.h"
 
-
+#include "GameManagerSM.h"
+#include "SlicerSM.h"
+#include "NeoPixelStripService.h"
+// #include "CookSingleLEDService.h"
+#include "SoundService.h"
+#include "GameDisplayService.h"
 
 /*----------------------------- Module Defines ----------------------------*/
+
+#define TICK_PERIOD_MS            100u    /* CookTickTimer period */
+#define WAIT_NEW_PIZZA_MS        3000u    /* pause between pizzas */
+ 
+#define MIN_COOK_DURATION_MS     1000u    /* StillRaw -> Cooking */
+#define MIN_TARGET_COOK_S           6u    /* TargetCookTime range, whole seconds */
+#define MAX_TARGET_COOK_S          10u    
+#define BURNT_THRESHOLD_PERCENT    50u    /* burnt at Target + 50% of Target */
+ 
+/* Scoring */                                               //TODO: tune score values
+#define MAX_COOK_SCORE           500     /* pulled out exactly on target */
+#define SCORE_LOSS_PER_100MS       10     /* lost per 100 ms off target */
+#define BURNT_COOK_SCORE         (-0)   /* "minus points" for a burnt pizza */
+ 
+/* IR beam sensor.  */                                               
+#define IR_BEAM_PIN               PORTAbits.RA1
+#define IR_BEAM_BROKEN_LEVEL      0                         // TODO: set to level it reads when beam is broken (pan in oven)
+ 
 
 /*---------------------------- Module Functions ---------------------------*/
 /* prototypes for private functions for this machine.They should be functions
