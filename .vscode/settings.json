@@ -1,0 +1,7 @@
+{
+    "mplab.clangd.compileCommandsDir": "${workspaceFolder}/_build/CHEF_Project_Code/default",
+    "mplab.clangd.arguments": [
+        "--header-insertion=never"
+    ],
+    "mplab.clangd.path": "c:\\Program Files\\Microchip\\xc32\\v6.00\\bin\\xc32-clangd.exe"
+}

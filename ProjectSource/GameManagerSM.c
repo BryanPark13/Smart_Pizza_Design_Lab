@@ -48,7 +48,6 @@
 /*---------------------------- Module Variables ---------------------------*/
 static GameManagerSMState_t CurrentState;
 static uint8_t MyPriority;
-static uint8_t CountdownTimer; 
 
 /*------------------------------ Module Code ------------------------------*/
 
@@ -67,12 +66,12 @@ bool InitGameManagerSM(uint8_t Priority)
 
     if (ES_PostToService(MyPriority, ThisEvent) == true)
     {
-    return true;
+        return true;
     }
     else
     {
-    return false;
-  }
+        return false;
+    }
 }
 
 /****************************************************************************
@@ -123,10 +122,6 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                 
                 CurrentState = Welcome;
             }
-            // else// Something to check if there's other user inputs, restart inactivity timer
-            // {
-
-            // }
         }
         break;
 
@@ -134,8 +129,8 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
         {
             if ((ThisEvent.EventType == ES_TIMEOUT) && (ThisEvent.EventParam == COUNTDOWN_TIMER))
             {
-                CountdownTimer -= 1;
-                if (CountdownTimer > 0)
+                CountdownTime--;
+                if (CountdownTime > 0)
                 {
                     //Post to Display the message + countdown number
                 }
@@ -144,19 +139,6 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                     CurrentState = PlayGame;
                 }
             }
-        }
-        break;
-
-        case PlayGame:  // Play the game 
-        {
-
-        }
-        break;
-        
-
-        case GameOver: // When the 60 second timer runs out and the game ends
-        {
-
         }
         break;
 
