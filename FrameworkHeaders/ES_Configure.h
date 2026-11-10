@@ -282,10 +282,8 @@ typedef enum
   OVEN_READY,       // to GameManagerSM
   NEW_PIZZA,        // to NeoPixelStripService and CookSingleLEDService
   COOK_TICK_RAW,    // to NeoPixelStripService
-  COOK_TICK,        // to NeoPixelStripService
-  COOK_TICK_BURNT,  // to NeoPixelStripService
-  COOKING,          // to SoundService
-  BURNT,            // to SoundService
+  COOK_TICK,        // to NeoPixelStripService and SoundService
+  COOK_TICK_BURNT,  // to NeoPixelStripService and SoundService
   NO_PIZZA,         // to NeoPixelStripService and CookSingleLEDService
   NEW_PIZZA_COOKED, // to GameManagerSM and SlicerSM
 
