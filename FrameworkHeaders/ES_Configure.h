@@ -24,7 +24,7 @@
 /****************************************************************************/
 // This macro determines that nuber of services that are *actually* used in
 // a particular application. It will vary in value from 1 to MAX_NUM_SERVICES
-#define NUM_SERVICES 8
+#define NUM_SERVICES 10
 
 /****************************************************************************/
 // These are the definitions for Service 0, the lowest priority service.
@@ -140,11 +140,11 @@
 // These are the definitions for Service 8
 #if NUM_SERVICES > 8
 // the header file with the public function prototypes
-#define SERV_8_HEADER "TestHarnessService8.h"
+#define SERV_8_HEADER "CookSingleLEDService.h"
 // the name of the Init function
-#define SERV_8_INIT InitTestHarnessService8
+#define SERV_8_INIT InitCookSingleLEDService
 // the name of the run function
-#define SERV_8_RUN RunTestHarnessService8
+#define SERV_8_RUN RunCookSingleLEDService
 // How big should this services Queue be?
 #define SERV_8_QUEUE_SIZE 3
 #endif
@@ -153,11 +153,11 @@
 // These are the definitions for Service 9
 #if NUM_SERVICES > 9
 // the header file with the public function prototypes
-#define SERV_9_HEADER "TestHarnessService9.h"
+#define SERV_9_HEADER "CutSingleLEDService.h"
 // the name of the Init function
-#define SERV_9_INIT InitTestHarnessService9
+#define SERV_9_INIT InitCutSingleLEDService
 // the name of the run function
-#define SERV_9_RUN RunTestHarnessService9
+#define SERV_9_RUN RunCutSingleLEDService
 // How big should this services Queue be?
 #define SERV_9_QUEUE_SIZE 3
 #endif
@@ -259,7 +259,7 @@ typedef enum
   ES_EXIT,                   /* example in HSMTemplate */
 
 
-  /*****************User Events*******************/
+  /*****************User Input Events*******************/
   START_BTN_PRESS,
   CUT_BTN_PRESS,
   CUT_PAN_MOVED,
@@ -269,7 +269,7 @@ typedef enum
   /* SM or Service that posts the event owns it */
 
   /*****************GameMangerSM Events*******************/
-
+  WELCOME,
   GAME_SETUP,
   GAME_START,
   UPDATE_SCORE,
@@ -279,10 +279,16 @@ typedef enum
 
   
   /*****************OvenSM Events*******************/
-  OVEN_READY,
-  NEW_PIZZA_COOKED,
-  NEW_PIZZA,
-  NO_PIZZA,
+  OVEN_READY,       // to GameManagerSM
+  NEW_PIZZA,        // to NeoPixelStripService and CookSingleLEDService
+  COOK_TICK_RAW,    // to NeoPixelStripService
+  COOK_TICK,        // to NeoPixelStripService
+  COOK_TICK_BURNT,  // to NeoPixelStripService
+  COOKING,          // to SoundService
+  BURNT,            // to SoundService
+  NO_PIZZA,         // to NeoPixelStripService and CookSingleLEDService
+  NEW_PIZZA_COOKED, // to GameManagerSM and SlicerSM
+
 
   /*****************SlicerSM Events*******************/
   SLICER_READY,
@@ -367,8 +373,8 @@ typedef enum
 #define TIMER3_RESP_FUNC PostToGameManagerSM
 #define TIMER4_RESP_FUNC PostToGameManagerSM
 #define TIMER5_RESP_FUNC PostToGameDisplayService
-#define TIMER6_RESP_FUNC TIMER_UNUSED
-#define TIMER7_RESP_FUNC TIMER_UNUSED
+#define TIMER6_RESP_FUNC PostToOvenSM
+#define TIMER7_RESP_FUNC PostToOvenSM
 #define TIMER8_RESP_FUNC TIMER_UNUSED
 #define TIMER9_RESP_FUNC TIMER_UNUSED
 #define TIMER10_RESP_FUNC TIMER_UNUSED
@@ -391,6 +397,8 @@ typedef enum
 #define INACTIVITY_TIMER     3
 #define GAMEOVER_HOLD_TIMER  4
 #define SCROLL_TIMER         5
+#define COOK_TICK_TIMER      6
+#define WAIT_NEW_PIZZA_TIMER 7
 
 #define SCROLL_TIMER 5
 
