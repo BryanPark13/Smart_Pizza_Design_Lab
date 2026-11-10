@@ -24,7 +24,7 @@
 /****************************************************************************/
 // This macro determines that nuber of services that are *actually* used in
 // a particular application. It will vary in value from 1 to MAX_NUM_SERVICES
-#define NUM_SERVICES 10
+#define NUM_SERVICES 11
 
 /****************************************************************************/
 // These are the definitions for Service 0, the lowest priority service.
@@ -166,11 +166,11 @@
 // These are the definitions for Service 10
 #if NUM_SERVICES > 10
 // the header file with the public function prototypes
-#define SERV_10_HEADER "TestHarnessService10.h"
+#define SERV_10_HEADER "TreatServoService.h"
 // the name of the Init function
-#define SERV_10_INIT InitTestHarnessService10
+#define SERV_10_INIT InitTreatServoService
 // the name of the run function
-#define SERV_10_RUN RunTestHarnessService10
+#define SERV_10_RUN RunTreatServoService
 // How big should this services Queue be?
 #define SERV_10_QUEUE_SIZE 3
 #endif
@@ -320,7 +320,10 @@ typedef enum
   /*****************CutSingleLEDService Events*******************/
 
   /*****************SoundService Events*******************/
-  SOUND_COMPLETE
+  SOUND_COMPLETE,
+
+  /*****************TreatServoService Events*******************/
+  TREAT_COMPLETE,
   
 }ES_EventType_t;
 
