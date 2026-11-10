@@ -258,50 +258,64 @@ typedef enum
   ES_ENTRY_HISTORY,         /* example in HSMTemplate */
   ES_EXIT,                   /* example in HSMTemplate */
 
+
+  /*****************User Events*******************/
+  START_BTN_PRESS,
+  CUT_BTN_PRESS,
+  CUT_PAN_MOVED,
+  COOK_PAN_IN,
+  COOK_PAN_OUT,
+
+  /* SM or Service that posts the event owns it */
+
   /*****************GameMangerSM Events*******************/
 
-  START_BTN_PRESS,
-  OVEN_READY,
+  GAME_SETUP,
+  GAME_START,
   UPDATE_SCORE,
   UPDATE_TIME,
   COUNTDOWN,
-  GAME_START,
+  GAME_OVER,
+
   
   /*****************OvenSM Events*******************/
-  COOK_PAN_IN,
-  COOK_PAN_OUT,
+  OVEN_READY,
   NEW_PIZZA_COOKED,
-  
+  NEW_PIZZA,
+  NO_PIZZA,
+
   /*****************SlicerSM Events*******************/
+  SLICER_READY,
   NEW_PIZZA_TO_CUT,
-  CUT_COMPLETE,
   FINAL_CUT_MADE,
+  PIZZA_CUT_DONE,
+  ONE_CUT,
+  TWO_CUT,
+  THREE_CUT,
+  FOUR_CUT,
 
   /*****************KnifeSM Events*******************/
-  CUT_BTN_PRESS,
-  SLICER_READY,
-  CUT_PAN_MOVED,
   KNIFE_REACH_TOP,
   KNIFE_REACH_BOTTOM,
+  CUT_COMPLETE,
 
   /*****************GameDisplayService Events*******************/
-  DISPLAY_UPDATE_COMPLETE,
+  UPDATE_DISPLAY,
+
 
   /*****************LEDMatrixService Events*******************/
-  UPDATE_DISPLAY,
   DM_UPDATE_STEP,
   DM_INIT_STEP,
+  DISPLAY_UPDATE_COMPLETE,
 
   /*****************NeoPixelStripService Events*******************/
 
   /*****************CookSingleLEDService Events*******************/
-  NEW_PIZZA,
-  NO_PIZZA,
-  GAME_OVER,
 
   /*****************CutSingleLEDService Events*******************/
 
   /*****************SoundService Events*******************/
+  SOUND_COMPLETE
   
 }ES_EventType_t;
 
