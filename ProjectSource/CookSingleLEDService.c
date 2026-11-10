@@ -58,6 +58,9 @@ bool InitCookSingleLEDService(uint8_t Priority)
     
     CurrentState = CookLED_InitPState;
 
+    InitCookLEDPin();
+    SetCookLED(false);  // start with LED off
+
      #ifdef COOK_LED_TEST_KEYS
     DB_printf("CookSingleLEDService: Keypress to simulate events received, for debugging\r\n");
     DB_printf("z for NEW_PIZZA \r\n");
