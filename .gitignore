@@ -65,3 +65,6 @@ desktop.ini
 
 # ---- Exceptions (keep these LAST so they win) ----
 !cmake/**/user.cmake
+
+# ---- VS Code settings ----
+.vscode/settings.json

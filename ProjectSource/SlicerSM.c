@@ -53,7 +53,7 @@ bool InitSlicerSM(uint8_t Priority)
     
     MyPriority = Priority;
     
-    CurrentState = InitPState;
+    CurrentState = SlicerInitPState;
     
     ThisEvent.EventType = ES_INIT;
 
@@ -86,7 +86,7 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
 
     switch (CurrentState)
     {
-        case InitPState: //Initial Pseudo State
+        case SlicerInitPState: //Initial Pseudo State
         {
             if (ThisEvent.EventType == ES_INIT)
             {
@@ -115,19 +115,19 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
         break;
         
 
-        case _1Cut:
+        case OneCut:
         {
 
         }
         break;
 
-        case _2Cut:
+        case TwoCut:
         {
 
         }
         break;
 
-        case _3Cut:
+        case ThreeCut:
         {
 
         }

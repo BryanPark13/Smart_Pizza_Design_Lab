@@ -16,7 +16,7 @@
 // State definitions for use with the query function
 typedef enum
 {
-  InitPState, KnifeFullyUp, KnifeDropping, KnifeFullyDown, KnifeRising
+  KnifeInitPState, KnifeFullyUp, KnifeDropping, KnifeFullyDown, KnifeRising
 }KnifeSMState_t;
 
 // Public Function Prototypes

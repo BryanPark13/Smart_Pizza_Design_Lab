@@ -16,7 +16,7 @@
 // State definitions for use with the query function
 typedef enum
 {
-  InitPState, SlicerIdle, SlicerPrepare, NoCut, _1Cut, _2Cut, _3Cut,
+  SlicerInitPState, SlicerIdle, SlicerPrepare, NoCut, OneCut, TwoCut, ThreeCut,
   FinalCut, 
 }SlicerSMState_t;
 

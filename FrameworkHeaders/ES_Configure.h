@@ -335,8 +335,8 @@ typedef enum
 #define TIMER1_RESP_FUNC PostToGameManagerSM
 #define TIMER2_RESP_FUNC PostToGameManagerSM
 #define TIMER3_RESP_FUNC PostToGameManagerSM
+#define TIMER4_RESP_FUNC PostToGameManagerSM
 
-#define TIMER4_RESP_FUNC TIMER_UNUSED
 #define TIMER5_RESP_FUNC TIMER_UNUSED
 #define TIMER6_RESP_FUNC TIMER_UNUSED
 #define TIMER7_RESP_FUNC TIMER_UNUSED
@@ -356,10 +356,11 @@ typedef enum
 // the timer number matches where the timer event will be routed
 // These symbolic names should be changed to be relevant to your application
 
-#define COUNTDOWN_TIMER      0
-#define GAME_TICK_TIMER      1
-#define INACTIVITY_TIMER     2
-#define GAMEOVER_HOLD_TIMER  3
+#define SERVICE0_TIMER 0
+#define COUNTDOWN_TIMER      1
+#define GAME_TICK_TIMER      2
+#define INACTIVITY_TIMER     3
+#define GAMEOVER_HOLD_TIMER  4
 
 
 #endif /* ES_CONFIGURE_H */

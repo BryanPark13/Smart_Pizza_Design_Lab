@@ -15,7 +15,7 @@
 // State definitions for use with the query function
 typedef enum
 {
-  InitPState, OvenOff, OvenSetup, OvenOn, ReadyPanOut, IdlePanOut, StillRaw, 
+  OvenInitPState, OvenOff, OvenSetup, OvenOn, ReadyPanOut, IdlePanOut, StillRaw, 
   Cooking, Burnt
 }OvenSMState_t;
 

@@ -53,7 +53,7 @@ bool InitKnifeSM(uint8_t Priority)
     
     MyPriority = Priority;
     
-    CurrentState = InitPState;
+    CurrentState = KnifeInitPState;
     
     ThisEvent.EventType = ES_INIT;
 
@@ -86,7 +86,7 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
 
     switch (CurrentState)
     {
-        case InitPState: //Initial Pseudo State
+        case KnifeInitPState: //Initial Pseudo State
         {
             if (ThisEvent.EventType == ES_INIT)
             {

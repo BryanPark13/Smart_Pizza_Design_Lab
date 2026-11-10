@@ -53,7 +53,7 @@ bool InitOvenSM(uint8_t Priority)
     
     MyPriority = Priority;
     
-    CurrentState = InitPState;
+    CurrentState = OvenInitPState;
     
     ThisEvent.EventType = ES_INIT;
 
@@ -86,7 +86,7 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
 
     switch (CurrentState)
     {
-        case InitPState: //Initial Pseudo State
+        case OvenInitPState: //Initial Pseudo State
         {
             if (ThisEvent.EventType == ES_INIT)
             {
