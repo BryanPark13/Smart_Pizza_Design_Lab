@@ -262,6 +262,10 @@ typedef enum
 
   START_BTN_PRESS,
   OVEN_READY,
+  UPDATE_SCORE,
+  UPDATE_TIME,
+  COUNTDOWN,
+  GAME_START,
   
   /*****************OvenSM Events*******************/
   COOK_PAN_IN,
@@ -351,7 +355,6 @@ typedef enum
 #define TIMER2_RESP_FUNC PostToGameManagerSM
 #define TIMER3_RESP_FUNC PostToGameManagerSM
 #define TIMER4_RESP_FUNC PostToGameManagerSM
-
 #define TIMER5_RESP_FUNC PostToGameDisplayService
 #define TIMER6_RESP_FUNC TIMER_UNUSED
 #define TIMER7_RESP_FUNC TIMER_UNUSED
@@ -376,6 +379,7 @@ typedef enum
 #define GAME_TICK_TIMER      2
 #define INACTIVITY_TIMER     3
 #define GAMEOVER_HOLD_TIMER  4
+#define SCROLL_TIMER         5
 
 #define SCROLL_TIMER 5
 

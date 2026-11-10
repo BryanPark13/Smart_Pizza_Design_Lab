@@ -23,6 +23,7 @@
 /*----------------------------- Include Files -----------------------------*/
 #include "ES_Configure.h"
 #include "ES_Framework.h"
+#include "GameManagerSM.h"
 #include "GameDisplayService.h"
 #include "GameManagerSM.h"      // GameManagerSMState_t (GDS_NEW_STATE param)
 #include "LEDMatrixService.h"

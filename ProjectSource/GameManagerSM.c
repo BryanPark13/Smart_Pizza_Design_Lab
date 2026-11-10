@@ -63,8 +63,12 @@ bool InitGameManagerSM(uint8_t Priority)
     
     CurrentState = InitPState;
     
+    clrScrn();
+
+
     ThisEvent.EventType = ES_INIT;
 
+    
     if (ES_PostToService(MyPriority, ThisEvent) == true)
     {
         return true;
@@ -91,6 +95,12 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
     ES_Event_t ReturnEvent;
 
     ReturnEvent.EventType = ES_NO_EVENT; //assume no errors
+
+    if (ThisEvent.EventType == ES_NEW_KEY) // keypress for debugging
+    {   
+        DB_printf("ES_NEW_KEY received with -> %c <- in GameManagerSM\r\n",
+            (char)ThisEvent.EventParam);   
+    }
 
     switch (CurrentState)
     {
@@ -130,8 +140,8 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
         {
             if ((ThisEvent.EventType == ES_TIMEOUT) && (ThisEvent.EventParam == COUNTDOWN_TIMER))
             {
-                CountdownTime--;
-                if (CountdownTime > 0)
+                CountdownTimer-=1;
+                if (CountdownTimer > 0)
                 {
                     //Post to Display the message + countdown number
                 }
