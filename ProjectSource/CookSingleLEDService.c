@@ -7,7 +7,6 @@
  History
  When           Who     What/Why
  -------------- ---     --------
- 11/08/26 11:11  bp      Initial commit and base structure of the knife state machine
 ****************************************************************************/
 
 /*----------------------------- Include Files -----------------------------*/
