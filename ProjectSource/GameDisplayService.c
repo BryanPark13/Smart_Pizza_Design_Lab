@@ -34,7 +34,7 @@
 /*----------------------------- Module Defines ----------------------------*/
 // Lets you drive every screen from the keyboard while GameManagerSM isn't
 // written yet. Comment out once GameManagerSM sends the real events.
-#define GDS_TEST_KEYS
+// #define GDS_TEST_KEYS
 
 #define NUM_COLS          32
 #define NUM_ROWS          8
