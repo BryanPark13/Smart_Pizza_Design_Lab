@@ -188,7 +188,7 @@ static void FinishUpdatePass(void)
     CurrentState         = LEDM_Idle;
     DoneEvent.EventType  = DISPLAY_UPDATE_COMPLETE;
     DoneEvent.EventParam = 0;
-    PostGameDisplayService(DoneEvent);
+    PostToGameDisplayService(DoneEvent);
   }
 }
 

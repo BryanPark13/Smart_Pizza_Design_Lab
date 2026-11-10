@@ -27,6 +27,7 @@
 /*----------------------------- Include Files -----------------------------*/
 #include "ES_Configure.h"
 #include "ES_Framework.h"
+#include "GameManagerSM.h"
 #include "GameDisplayService.h"
 #include "LEDMatrixService.h"
 #include "NeoPixelStripService.h"

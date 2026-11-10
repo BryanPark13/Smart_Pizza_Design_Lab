@@ -3,9 +3,11 @@
     "configurations": [
         {
             "name": "default",
-            "id": "conf1",
+            "id": "",
             "device": "PIC32MX170F256B",
             "imagePath": "./out/CHEF_Project_Code/default.elf",
+            "toolProperties": "default-tool-base",
+            "tool": "Snap",
             "packs": [
                 {
                     "name": "PIC32MX_DFP",
@@ -29,6 +31,11 @@
                 ],
                 "linker.heap-size": "1024"
             }
+        },
+        {
+            "name": "default-tool-base",
+            "type": "tool",
+            "properties": {}
         }
     ],
     "fileSets": [

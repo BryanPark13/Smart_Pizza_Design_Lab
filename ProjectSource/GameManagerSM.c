@@ -48,7 +48,7 @@
 /*---------------------------- Module Variables ---------------------------*/
 static GameManagerSMState_t CurrentState;
 static uint8_t MyPriority;
-
+static uint8_t CountdownTimer;
 /*------------------------------ Module Code ------------------------------*/
 
 /****************************************************************************
@@ -129,8 +129,8 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
         {
             if ((ThisEvent.EventType == ES_TIMEOUT) && (ThisEvent.EventParam == COUNTDOWN_TIMER))
             {
-                CountdownTime--;
-                if (CountdownTime > 0)
+                CountdownTimer-=1;
+                if (CountdownTimer > 0)
                 {
                     //Post to Display the message + countdown number
                 }
