@@ -64,7 +64,9 @@ bool InitGameManagerSM(uint8_t Priority)
     CurrentState = InitPState;
     
     clrScrn();
-
+    puts("\rStarting ME218a-CHEF-Project \r");
+    DB_printf( "compiled at %s on %s\n", __TIME__, __DATE__);
+    DB_printf( "This debug line is in GameManagerSM\r\n\n");
 
     ThisEvent.EventType = ES_INIT;
 
@@ -140,8 +142,8 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
         {
             if ((ThisEvent.EventType == ES_TIMEOUT) && (ThisEvent.EventParam == COUNTDOWN_TIMER))
             {
-                CountdownTimer-=1;
-                if (CountdownTimer > 0)
+                CountdownTime-=1;
+                if (CountdownTime > 0)
                 {
                     //Post to Display the message + countdown number
                 }

@@ -24,7 +24,7 @@
 /****************************************************************************/
 // This macro determines that nuber of services that are *actually* used in
 // a particular application. It will vary in value from 1 to MAX_NUM_SERVICES
-#define NUM_SERVICES 8
+#define NUM_SERVICES 11
 
 /****************************************************************************/
 // These are the definitions for Service 0, the lowest priority service.
@@ -140,11 +140,11 @@
 // These are the definitions for Service 8
 #if NUM_SERVICES > 8
 // the header file with the public function prototypes
-#define SERV_8_HEADER "TestHarnessService8.h"
+#define SERV_8_HEADER "CookSingleLEDService.h"
 // the name of the Init function
-#define SERV_8_INIT InitTestHarnessService8
+#define SERV_8_INIT InitCookSingleLEDService
 // the name of the run function
-#define SERV_8_RUN RunTestHarnessService8
+#define SERV_8_RUN RunCookSingleLEDService
 // How big should this services Queue be?
 #define SERV_8_QUEUE_SIZE 3
 #endif
@@ -153,11 +153,11 @@
 // These are the definitions for Service 9
 #if NUM_SERVICES > 9
 // the header file with the public function prototypes
-#define SERV_9_HEADER "TestHarnessService9.h"
+#define SERV_9_HEADER "CutSingleLEDService.h"
 // the name of the Init function
-#define SERV_9_INIT InitTestHarnessService9
+#define SERV_9_INIT InitCutSingleLEDService
 // the name of the run function
-#define SERV_9_RUN RunTestHarnessService9
+#define SERV_9_RUN RunCutSingleLEDService
 // How big should this services Queue be?
 #define SERV_9_QUEUE_SIZE 3
 #endif
@@ -166,11 +166,11 @@
 // These are the definitions for Service 10
 #if NUM_SERVICES > 10
 // the header file with the public function prototypes
-#define SERV_10_HEADER "TestHarnessService10.h"
+#define SERV_10_HEADER "TreatServoService.h"
 // the name of the Init function
-#define SERV_10_INIT InitTestHarnessService10
+#define SERV_10_INIT InitTreatServoService
 // the name of the run function
-#define SERV_10_RUN RunTestHarnessService10
+#define SERV_10_RUN RunTreatServoService
 // How big should this services Queue be?
 #define SERV_10_QUEUE_SIZE 3
 #endif
@@ -258,43 +258,63 @@ typedef enum
   ES_ENTRY_HISTORY,         /* example in HSMTemplate */
   ES_EXIT,                   /* example in HSMTemplate */
 
-  /*****************GameMangerSM Events*******************/
 
+  /*****************User Input Events*******************/
   START_BTN_PRESS,
-  OVEN_READY,
+  CUT_BTN_PRESS,
+  CUT_PAN_MOVED,
+  COOK_PAN_IN,
+  COOK_PAN_OUT,
+
+  /* SM or Service that posts the event owns it */
+
+  /*****************GameMangerSM Events*******************/
+  WELCOME,
+  GAME_SETUP,
+  GAME_START,
   UPDATE_SCORE,
   UPDATE_TIME,
   COUNTDOWN,
-  GAME_START,
+  GAME_OVER,
+
   
   /*****************OvenSM Events*******************/
-  COOK_PAN_IN,
-  COOK_PAN_OUT,
-  NEW_PIZZA_COOKED,
-  
+  OVEN_READY,       // to GameManagerSM
+  NEW_PIZZA,        // to NeoPixelStripService and CookSingleLEDService
+  COOK_TICK_RAW,    // to NeoPixelStripService
+  COOK_TICK,        // to NeoPixelStripService and SoundService
+  COOK_TICK_BURNT,  // to NeoPixelStripService and SoundService
+  NO_PIZZA,         // to NeoPixelStripService and CookSingleLEDService
+  NEW_PIZZA_COOKED, // to GameManagerSM and SlicerSM
+
+
   /*****************SlicerSM Events*******************/
+  SLICER_READY,
   NEW_PIZZA_TO_CUT,
-  CUT_COMPLETE,
   FINAL_CUT_MADE,
+  PIZZA_CUT_DONE,
+  ONE_CUT,
+  TWO_CUT,
+  THREE_CUT,
+  FOUR_CUT,
 
   /*****************KnifeSM Events*******************/
-  CUT_BTN_PRESS,
-  SLICER_READY,
-  CUT_PAN_MOVED,
   KNIFE_REACH_TOP,
   KNIFE_REACH_BOTTOM,
+  CUT_COMPLETE,
 
   /*****************GameDisplayService Events*******************/
+  UPDATE_DISPLAY,
   GDS_NEW_STATE,
-  OVEN_GAUGE,               /* OvenSM   -> GDS, param = GAUGE_PARAM(goal, level) */
-  CUT_GAUGE,                /* SlicerSM -> GDS, param = GAUGE_PARAM(goal, level) */
-  // COUNTDOWN, UPDATE_TIME, UPDATE_SCORE are declared above (GameManagerSM)
+  COUNTDOWN,
+  UPDATE_TIME,
+  UPDATE_SCORE,
   DISPLAY_UPDATE_COMPLETE,
 
   /*****************LEDMatrixService Events*******************/
-  UPDATE_DISPLAY,
   DM_UPDATE_STEP,
   DM_INIT_STEP,
+  DISPLAY_UPDATE_COMPLETE,
 
   /*****************NeoPixelStripService Events*******************/
   NPS_SET_PATTERN,          /* param: strip | pattern | color (NPS_SetPattern) */
@@ -302,13 +322,14 @@ typedef enum
   NPS_SET_GOAL,             /* param: strip | goal 0-255  (NPS_SetGoal)       */
 
   /*****************CookSingleLEDService Events*******************/
-  NEW_PIZZA,
-  NO_PIZZA,
-  GAME_OVER,
 
   /*****************CutSingleLEDService Events*******************/
 
   /*****************SoundService Events*******************/
+  SOUND_COMPLETE,
+
+  /*****************TreatServoService Events*******************/
+  TREAT_COMPLETE,
   
 }ES_EventType_t;
 
@@ -359,7 +380,7 @@ typedef enum
 #define TIMER3_RESP_FUNC PostToGameManagerSM
 #define TIMER4_RESP_FUNC PostToGameManagerSM
 #define TIMER5_RESP_FUNC PostToGameDisplayService
-#define TIMER6_RESP_FUNC PostToNeoPixelStripService
+#define TIMER6_RESP_FUNC TIMER_UNUSED
 #define TIMER7_RESP_FUNC TIMER_UNUSED
 #define TIMER8_RESP_FUNC TIMER_UNUSED
 #define TIMER9_RESP_FUNC TIMER_UNUSED
@@ -383,7 +404,8 @@ typedef enum
 #define INACTIVITY_TIMER     3
 #define GAMEOVER_HOLD_TIMER  4
 #define SCROLL_TIMER         5
-#define NEOPIXEL_TIMER       6
+
+#define SCROLL_TIMER 5
 
 
 #endif /* ES_CONFIGURE_H */
