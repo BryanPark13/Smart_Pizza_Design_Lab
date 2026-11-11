@@ -39,6 +39,11 @@
 // include our own prototypes to insure consistency between header &
 // actual functionsdefinition
 #include "EventCheckers.h"
+#include "PIC32_AD_Lib.h"   // AS5600 analog angle (ADC set up in InitSlicerSM)
+
+/*----------------------------- Module Defines ----------------------------*/
+#define PAN_ANGLE_DEADBAND  6       // ADC counts (~2 deg) before it counts as a move
+#define ADC_FULL_TURN       1024    // 10-bit ADC = 360 deg
 
 // This is the event checking function sample. It is not intended to be
 // included in the module. It is only here as a sample to guide you in writing
@@ -119,3 +124,47 @@ bool Check4Keystroke(void)
   return false;
 }
 
+
+/****************************************************************************
+ Function
+   Check4PanAngle
+ Parameters
+   None
+ Returns
+   bool: true if the pan moved more than the deadband and an event was posted
+ Description
+   Reads the AS5600 analog OUT (RB12 / AN12, 0..3.3 V = 0..360 deg) and posts
+   CUT_PAN_MOVED [angle in ADC counts, 0..1023] to SlicerSM when the pan has
+   turned more than PAN_ANGLE_DEADBAND since the last POSTED angle.
+   Handles the 359 -> 0 deg wrap by using the shortest signed distance.
+ Notes
+   Compares against the last posted angle (not the last reading) so slow
+   turns still produce events. Requires ADC_ConfigAutoScan(BIT12HI), done in
+   InitSlicerSM.
+****************************************************************************/
+bool Check4PanAngle(void)
+{
+  static uint16_t LastAngle = 0xFFFF;     // forces one post on the first read
+  uint32_t        Result[1];
+  uint16_t        Angle;
+  int16_t         Delta;
+
+  ADC_MultiRead(Result);
+  Angle = (uint16_t)Result[0];
+
+  Delta = (int16_t)Angle - (int16_t)LastAngle;
+  if (Delta >  ADC_FULL_TURN / 2) { Delta -= ADC_FULL_TURN; }
+  if (Delta < -ADC_FULL_TURN / 2) { Delta += ADC_FULL_TURN; }
+
+  if ((LastAngle == 0xFFFF) ||
+      (Delta > PAN_ANGLE_DEADBAND) || (Delta < -PAN_ANGLE_DEADBAND))
+  {
+    ES_Event_t ThisEvent;
+    ThisEvent.EventType  = CUT_PAN_MOVED;
+    ThisEvent.EventParam = Angle;
+    PostToSlicerSM(ThisEvent);
+    LastAngle = Angle;
+    return true;
+  }
+  return false;
+}

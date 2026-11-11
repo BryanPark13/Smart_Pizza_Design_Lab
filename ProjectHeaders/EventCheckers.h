@@ -22,5 +22,6 @@
 // prototypes for event checkers
 
 bool Check4Keystroke(void);
+bool Check4PanAngle(void);      // AS5600 analog OUT on RB12/AN12 -> SlicerSM
 
 #endif /* EventCheckers_H */
