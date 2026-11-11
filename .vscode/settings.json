@@ -10,5 +10,6 @@
         "gdb",
         "gdbtarget",
         "mplab-core-da"
-    ]
+    ],
+    "C_Cpp.intelliSenseEngine": "disabled"
 }

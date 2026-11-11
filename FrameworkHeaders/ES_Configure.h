@@ -94,7 +94,7 @@
 // the name of the run function
 #define SERV_4_RUN RunNeoPixelStripService
 // How big should this services Queue be?
-#define SERV_4_QUEUE_SIZE 5
+#define SERV_4_QUEUE_SIZE 16
 #endif
 
 /****************************************************************************/
@@ -286,9 +286,9 @@ typedef enum
 
   /*****************GameDisplayService Events*******************/
   GDS_NEW_STATE,
-  COUNTDOWN,
-  UPDATE_TIME,
-  UPDATE_SCORE,
+  OVEN_GAUGE,               /* OvenSM   -> GDS, param = GAUGE_PARAM(goal, level) */
+  CUT_GAUGE,                /* SlicerSM -> GDS, param = GAUGE_PARAM(goal, level) */
+  // COUNTDOWN, UPDATE_TIME, UPDATE_SCORE are declared above (GameManagerSM)
   DISPLAY_UPDATE_COMPLETE,
 
   /*****************LEDMatrixService Events*******************/
@@ -297,6 +297,9 @@ typedef enum
   DM_INIT_STEP,
 
   /*****************NeoPixelStripService Events*******************/
+  NPS_SET_PATTERN,          /* param: strip | pattern | color (NPS_SetPattern) */
+  NPS_SET_LEVEL,            /* param: strip | level 0-255 (NPS_SetLevel)      */
+  NPS_SET_GOAL,             /* param: strip | goal 0-255  (NPS_SetGoal)       */
 
   /*****************CookSingleLEDService Events*******************/
   NEW_PIZZA,
@@ -356,7 +359,7 @@ typedef enum
 #define TIMER3_RESP_FUNC PostToGameManagerSM
 #define TIMER4_RESP_FUNC PostToGameManagerSM
 #define TIMER5_RESP_FUNC PostToGameDisplayService
-#define TIMER6_RESP_FUNC TIMER_UNUSED
+#define TIMER6_RESP_FUNC PostToNeoPixelStripService
 #define TIMER7_RESP_FUNC TIMER_UNUSED
 #define TIMER8_RESP_FUNC TIMER_UNUSED
 #define TIMER9_RESP_FUNC TIMER_UNUSED
@@ -380,8 +383,7 @@ typedef enum
 #define INACTIVITY_TIMER     3
 #define GAMEOVER_HOLD_TIMER  4
 #define SCROLL_TIMER         5
-
-#define SCROLL_TIMER 5
+#define NEOPIXEL_TIMER       6
 
 
 #endif /* ES_CONFIGURE_H */
