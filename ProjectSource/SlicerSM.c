@@ -30,7 +30,7 @@
 /*----------------------------- Module Defines ----------------------------*/
 // Prints every CUT_PAN_MOVED angle to the terminal. Comment out once the
 // AS5600 is confirmed working.
-#define PAN_ANGLE_DEBUG
+//#define PAN_ANGLE_DEBUG
 
 #define PAN_ANGLE_AN_MASK  BIT12HI    // AS5600 OUT -> RB12 / AN12 (pin 23)
 
