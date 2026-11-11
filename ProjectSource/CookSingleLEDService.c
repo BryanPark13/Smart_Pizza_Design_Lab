@@ -19,7 +19,7 @@
 /*----------------------------- Module Defines ----------------------------*/
 
 // Use keypress to simulate events received, for debugging
-#define COOK_LED_TEST_KEYS
+// #define COOK_LED_TEST_KEYS
 
 
 #define COOK_LED_TRIS     TRISAbits.TRISA3    /* 0 = output */
