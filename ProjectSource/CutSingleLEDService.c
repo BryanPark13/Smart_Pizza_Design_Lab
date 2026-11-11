@@ -19,7 +19,10 @@
 /*----------------------------- Module Defines ----------------------------*/
 
 // Use keypress to simulate events received, for debugging
-#define CUT_LED_TEST_KEYS
+// #define CUT_LED_TEST_KEYS
+
+// Turn on debug prints for this service
+// #define CUT_LED_DEBUG
  
 #define CUT_LED_TRIS      TRISBbits.TRISB3    /* 0 = output */
 #define CUT_LED_LAT       LATBbits.LATB3
@@ -139,7 +142,9 @@ ES_Event_t RunCutSingleLEDService(ES_Event_t ThisEvent)
     /* GAME_OVER: from any state, stop blinking and go back to CutLED_Off */
     if ((ThisEvent.EventType == GAME_OVER) && (CurrentState != CutLED_InitPState))
     {
-        DB_printf("CutSingleLEDService: GAME_OVER -> CutLED_Off\r\n");
+        #ifdef CUT_LED_DEBUG
+            DB_printf("CutSingleLEDService: GAME_OVER -> CutLED_Off\r\n");
+        #endif
         ES_Timer_StopTimer(CUT_LED_BLINK_TIMER);
         SetCutLED(false);
         CurrentState = CutLED_Off;
@@ -153,7 +158,9 @@ ES_Event_t RunCutSingleLEDService(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == ES_INIT)
             {
-                DB_printf("CutSingleLEDService: state CutLED_InitPState -> CutLED_Off\r\n");
+                #ifdef CUT_LED_DEBUG
+                    DB_printf("CutSingleLEDService: state CutLED_InitPState -> CutLED_Off\r\n");
+                #endif
                 CurrentState = CutLED_Off; // Replace with the actual next state
             }
         }
@@ -163,7 +170,9 @@ ES_Event_t RunCutSingleLEDService(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == SLICER_READY)
             {
-                DB_printf("CutSingleLEDService: SLICER_READY, state CutLED_Off -> CutLED_On\r\n");
+                #ifdef CUT_LED_DEBUG
+                    DB_printf("CutSingleLEDService: SLICER_READY, state CutLED_Off -> CutLED_On\r\n");
+                #endif
                 SetCutLED(true);
                 CurrentState = CutLED_On;
             }
@@ -174,8 +183,10 @@ ES_Event_t RunCutSingleLEDService(ES_Event_t ThisEvent)
         case CutLED_On:
         {
              if (ThisEvent.EventType == FINAL_CUT_MADE)
-            {
-                DB_printf("CutSingleLEDService: FINAL_CUT_MADE, state CutLED_On -> CutLED_Blink\r\n");
+            {   
+                #ifdef CUT_LED_DEBUG
+                    DB_printf("CutSingleLEDService: FINAL_CUT_MADE, state CutLED_On -> CutLED_Blink\r\n");
+                #endif
                 SetCutLED(true);
                 ES_Timer_InitTimer(CUT_LED_BLINK_TIMER, BLINK_HALF_PERIOD_MS);
                 CurrentState = CutLED_Blink;
@@ -187,7 +198,9 @@ ES_Event_t RunCutSingleLEDService(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == PIZZA_CUT_DONE)
             {
-                DB_printf("CutSingleLEDService: PIZZA_CUT_DONE, state CutLED_Blink -> CutLED_Off\r\n");
+                #ifdef CUT_LED_DEBUG
+                    DB_printf("CutSingleLEDService: PIZZA_CUT_DONE, state CutLED_Blink -> CutLED_Off\r\n");
+                #endif
                 ES_Timer_StopTimer(CUT_LED_BLINK_TIMER);
                 SetCutLED(false);
                 CurrentState = CutLED_Off;
@@ -195,6 +208,9 @@ ES_Event_t RunCutSingleLEDService(ES_Event_t ThisEvent)
             else if ((ThisEvent.EventType == ES_TIMEOUT) &&
                 (ThisEvent.EventParam == CUT_LED_BLINK_TIMER))
             {
+                #ifdef CUT_LED_DEBUG
+                    DB_printf("CutSingleLEDService: Blinking %d to %d\r\n", LEDState, !LEDState);
+                #endif
                 SetCutLED(!LEDState);
                 ES_Timer_InitTimer(CUT_LED_BLINK_TIMER, BLINK_HALF_PERIOD_MS);
             }
