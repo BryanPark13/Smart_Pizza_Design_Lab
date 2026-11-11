@@ -404,6 +404,8 @@ typedef enum
 #define INACTIVITY_TIMER     3
 #define GAMEOVER_HOLD_TIMER  4
 #define SCROLL_TIMER         5
+#define COOK_TICK_TIMER      6
+#define WAIT_NEW_PIZZA_TIMER 7
 
 #define SCROLL_TIMER 5
 
