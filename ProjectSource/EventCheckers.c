@@ -40,19 +40,34 @@
 // actual functionsdefinition
 #include "EventCheckers.h"
 #include "PIC32_AD_Lib.h"   // AS5600 analog angle (ADC set up in InitSlicerSM)
-#include <xc.h>             // PORTA / TRISA / CNPUA for the start button
+#include <xc.h>             // PORT / TRIS / CNPU for the buttons
 #include "dbprintf.h"
 
 /*----------------------------- Module Defines ----------------------------*/
 #define PAN_ANGLE_DEADBAND  6       // ADC counts (~2 deg) before it counts as a move
 #define ADC_FULL_TURN       1024    // 10-bit ADC = 360 deg
 
-// Start button: RA4 (pin 12), button to GND with pull-up -> 1 = up, 0 = pressed
-#define START_BTN_PIN       PORTAbits.RA4
-#define START_BTN_PRESSED   0
+// Buttons: each wired pin -> button -> GND with a pull-up (1 = up, 0 = pressed)
+#define START_BTN_PIN       PORTAbits.RA4   // pin 12 -> GameManagerSM
+#define CUT_BTN_PIN         PORTBbits.RB9   // pin 18 -> KnifeSM
+#define BTN_PRESSED         0
 #define BTN_DEBOUNCE_MS     20      // level must be stable this long to count
-// Prints every press/release to the terminal. Comment out once it works.
-#define START_BTN_DEBUG
+// Prints every press/release to the terminal. Comment out once they work.
+#define BTN_DEBUG
+
+/*---------------------------- Module Types -------------------------------*/
+// Debounce state for one button (see DebouncedPress)
+typedef struct
+{
+  const char *Name;         // for debug prints
+  bool        Initialized;
+  uint8_t     StableLevel;  // last debounced level
+  uint8_t     LastRawLevel; // last raw reading
+  uint16_t    RawChangeTime;// when the raw level last changed (ms)
+} Button_t;
+
+/*---------------------------- Module Functions ---------------------------*/
+static bool DebouncedPress(Button_t *pBtn, uint8_t RawLevel);
 
 // This is the event checking function sample. It is not intended to be
 // included in the module. It is only here as a sample to guide you in writing
@@ -181,74 +196,119 @@ bool Check4PanAngle(void)
 /****************************************************************************
  Function
    Check4StartButton
- Parameters
-   None
  Returns
    bool: true if a debounced press was detected and posted
  Description
-   Reads the start button on RA4 (to GND, pulled up: 1 = up, 0 = pressed).
-   A new level only counts once it has been stable for BTN_DEBOUNCE_MS, so
-   contact bounce doesn't produce extra presses. Posts START_BTN_PRESS to
-   GameManagerSM on each debounced press (not on release).
+   Start button on RA4 (pin 12). Posts START_BTN_PRESS to GameManagerSM on
+   each debounced press (not on release).
  Notes
    Sets up RA4 itself the first time it runs, so no other init is needed.
 ****************************************************************************/
 bool Check4StartButton(void)
 {
-  static bool     Initialized   = false;
-  static uint8_t  StableLevel;          // last debounced level
-  static uint8_t  LastRawLevel;         // last raw reading
-  static uint16_t RawChangeTime;        // when the raw level last changed
-  uint8_t         RawLevel;
-  uint16_t        Now;
-  bool            ReturnVal = false;
+  static Button_t StartBtn = { "StartBtn", false, 0, 0, 0 };
 
-  if (!Initialized)
+  if (!StartBtn.Initialized)
   {
     TRISAbits.TRISA4 = 1;               // input (RA4 has no analog function)
     CNPUAbits.CNPUA4 = 1;               // internal pull-up as a backup
-    StableLevel   = START_BTN_PIN;
-    LastRawLevel  = StableLevel;
-    RawChangeTime = ES_Timer_GetTime();
-    Initialized   = true;
-#ifdef START_BTN_DEBUG
-    DB_printf("StartBtn: init, RA4 reads %u (%s)\r\n", StableLevel,
-              (StableLevel == START_BTN_PRESSED) ? "PRESSED?! check wiring"
-                                                 : "up");
+  }
+
+  if (DebouncedPress(&StartBtn, START_BTN_PIN))
+  {
+    ES_Event_t ThisEvent;
+    ThisEvent.EventType  = START_BTN_PRESS;
+    ThisEvent.EventParam = 0;
+    PostToGameManagerSM(ThisEvent);
+#ifdef BTN_DEBUG
+    DB_printf("StartBtn: -> START_BTN_PRESS to GameManagerSM\r\n");
+#endif
+    return true;
+  }
+  return false;
+}
+
+/****************************************************************************
+ Function
+   Check4CutButton
+ Returns
+   bool: true if a debounced press was detected and posted
+ Description
+   Cut button on RB9 (pin 18). Posts CUT_BTN_PRESS to KnifeSM on each
+   debounced press (not on release).
+ Notes
+   Sets up RB9 itself the first time it runs, so no other init is needed.
+****************************************************************************/
+bool Check4CutButton(void)
+{
+  static Button_t CutBtn = { "CutBtn", false, 0, 0, 0 };
+
+  if (!CutBtn.Initialized)
+  {
+    TRISBbits.TRISB9 = 1;               // input (RB9 has no analog function)
+    CNPUBbits.CNPUB9 = 1;               // internal pull-up as a backup
+  }
+
+  if (DebouncedPress(&CutBtn, CUT_BTN_PIN))
+  {
+    ES_Event_t ThisEvent;
+    ThisEvent.EventType  = CUT_BTN_PRESS;
+    ThisEvent.EventParam = 0;
+    PostToKnifeSM(ThisEvent);
+#ifdef BTN_DEBUG
+    DB_printf("CutBtn: -> CUT_BTN_PRESS to KnifeSM\r\n");
+#endif
+    return true;
+  }
+  return false;
+}
+
+/****************************************************************************
+ Function
+   DebouncedPress
+ Parameters
+   Button_t *pBtn : this button's debounce state
+   uint8_t RawLevel : the pin's current reading
+ Returns
+   bool: true exactly once per debounced press (stable change to BTN_PRESSED)
+ Description
+   A new level only counts once it has been stable for BTN_DEBOUNCE_MS, so
+   contact bounce doesn't produce extra presses. The first call just records
+   the starting level.
+****************************************************************************/
+static bool DebouncedPress(Button_t *pBtn, uint8_t RawLevel)
+{
+  uint16_t Now = ES_Timer_GetTime();
+
+  if (!pBtn->Initialized)
+  {
+    pBtn->StableLevel   = RawLevel;
+    pBtn->LastRawLevel  = RawLevel;
+    pBtn->RawChangeTime = Now;
+    pBtn->Initialized   = true;
+#ifdef BTN_DEBUG
+    DB_printf("%s: init, reads %u (%s)\r\n", pBtn->Name, RawLevel,
+              (RawLevel == BTN_PRESSED) ? "PRESSED?! check wiring" : "up");
 #endif
     return false;
   }
 
-  RawLevel = START_BTN_PIN;
-  Now      = ES_Timer_GetTime();
-
-  if (RawLevel != LastRawLevel)         // still bouncing: restart the clock
+  if (RawLevel != pBtn->LastRawLevel)   // still bouncing: restart the clock
   {
-    LastRawLevel  = RawLevel;
-    RawChangeTime = Now;
+    pBtn->LastRawLevel  = RawLevel;
+    pBtn->RawChangeTime = Now;
+    return false;
   }
-  else if ((RawLevel != StableLevel) &&
-           ((uint16_t)(Now - RawChangeTime) >= BTN_DEBOUNCE_MS))
-  {
-    StableLevel = RawLevel;             // new level held long enough
 
-    if (StableLevel == START_BTN_PRESSED)
-    {
-      ES_Event_t ThisEvent;
-      ThisEvent.EventType  = START_BTN_PRESS;
-      ThisEvent.EventParam = 0;
-      PostToGameManagerSM(ThisEvent);
-      ReturnVal = true;
-#ifdef START_BTN_DEBUG
-      DB_printf("StartBtn: PRESSED -> START_BTN_PRESS to GameManagerSM\r\n");
+  if ((RawLevel != pBtn->StableLevel) &&
+      ((uint16_t)(Now - pBtn->RawChangeTime) >= BTN_DEBOUNCE_MS))
+  {
+    pBtn->StableLevel = RawLevel;       // new level held long enough
+#ifdef BTN_DEBUG
+    DB_printf("%s: %s\r\n", pBtn->Name,
+              (RawLevel == BTN_PRESSED) ? "PRESSED" : "released");
 #endif
-    }
-#ifdef START_BTN_DEBUG
-    else
-    {
-      DB_printf("StartBtn: released\r\n");
-    }
-#endif
+    return (RawLevel == BTN_PRESSED);
   }
-  return ReturnVal;
+  return false;
 }

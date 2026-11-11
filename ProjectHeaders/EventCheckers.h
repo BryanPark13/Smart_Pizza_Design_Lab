@@ -24,5 +24,6 @@
 bool Check4Keystroke(void);
 bool Check4PanAngle(void);      // AS5600 analog OUT on RB12/AN12 -> SlicerSM
 bool Check4StartButton(void);   // start button on RA4 -> GameManagerSM
+bool Check4CutButton(void);     // cut button on RB9 -> KnifeSM
 
 #endif /* EventCheckers_H */
