@@ -35,7 +35,7 @@
 /*----------------------------- Module Defines ----------------------------*/
 
 // Use keypress to simulate events received, for debugging
-#define OVEN_SM_TEST_KEYS
+// #define OVEN_SM_TEST_KEYS
 
 
 #define TICK_PERIOD_MS            100u    /* CookTickTimer period */

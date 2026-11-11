@@ -286,7 +286,7 @@ typedef enum
   COOK_TICK_BURNT,  // to NeoPixelStripService and SoundService
   NO_PIZZA,         // to NeoPixelStripService and CookSingleLEDService
   NEW_PIZZA_COOKED, // to GameManagerSM and SlicerSM
-
+  DISPENSE_TREAT,   // to TreatServoService
 
   /*****************SlicerSM Events*******************/
   SLICER_READY,
@@ -377,7 +377,7 @@ typedef enum
 #define TIMER5_RESP_FUNC PostToGameDisplayService
 #define TIMER6_RESP_FUNC PostToOvenSM
 #define TIMER7_RESP_FUNC PostToOvenSM
-#define TIMER8_RESP_FUNC TIMER_UNUSED
+#define TIMER8_RESP_FUNC PostToCutSingleLEDService
 #define TIMER9_RESP_FUNC TIMER_UNUSED
 #define TIMER10_RESP_FUNC TIMER_UNUSED
 #define TIMER11_RESP_FUNC TIMER_UNUSED
@@ -401,6 +401,7 @@ typedef enum
 #define SCROLL_TIMER         5
 #define COOK_TICK_TIMER      6
 #define WAIT_NEW_PIZZA_TIMER 7
+#define CUT_LED_BLINK_TIMER   8
 
 #define SCROLL_TIMER 5
 
