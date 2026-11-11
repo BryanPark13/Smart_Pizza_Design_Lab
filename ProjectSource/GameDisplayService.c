@@ -15,15 +15,9 @@
      COUNTDOWN      [3, 2, 1, 0]            countdown number (0 = "GO!")
      UPDATE_TIME    [seconds left]          stored any time, drawn in PlayGame
      UPDATE_SCORE   [points]                stored any time, drawn in PlayGame
-     OVEN_GAUGE     [GAUGE_PARAM(goal,lvl)] from OvenSM,   stored any time,
-                                            sent to strip A in PlayGame
-     CUT_GAUGE      [GAUGE_PARAM(goal,lvl)] from SlicerSM, stored any time,
-                                            sent to strip B in PlayGame
      ES_TIMEOUT     [SCROLL_TIMER]          scroll text one column
    Events out:
      UPDATE_DISPLAY -> LEDMatrixService after every change to the buffer
-     NPS_SET_PATTERN / NPS_SET_LEVEL -> NeoPixelStripService (via
-       NPS_SetPattern / NPS_SetLevel) so the strips match the screen
  ****************************************************************************/
 
 /*----------------------------- Include Files -----------------------------*/
@@ -33,7 +27,6 @@
 #include "GameDisplayService.h"
 #include "GameManagerSM.h"      // GameManagerSMState_t (GDS_NEW_STATE param)
 #include "LEDMatrixService.h"
-#include "NeoPixelStripService.h"
 #include "DM_Display.h"
 #include "Font5x7.h"
 #include "dbprintf.h"           // DB_printf -> serial terminal (115200)
@@ -66,9 +59,6 @@ static void DrawMessage(void);
 static void DrawPlayScreen(void);
 static void DrawText(uint32_t Rows[], const char *pText, int16_t StartCol);
 static void WriteRowsAndUpdate(const uint32_t Rows[]);
-static void StripsForScreen(GameDisplayServiceState_t NewState);
-static void StripsForCountdown(uint16_t Number);
-static void SendGauges(void);
 static uint8_t UIntToString(uint16_t Value, char *pOut);
 static const char *StateName(GameDisplayServiceState_t State);
 #ifdef GDS_TEST_KEYS
@@ -86,10 +76,6 @@ static bool     IsScrolling;    // Msg is wider than the display
 
 static uint16_t TimeLeft;       // seconds
 static uint16_t Score;          // points
-
-// Latest gauge values from OvenSM / SlicerSM (0-255 along the strip)
-static uint8_t  OvenGoal, OvenLevel;
-static uint8_t  CutGoal,  CutLevel;
 
 /*------------------------------ Module Code ------------------------------*/
 
@@ -150,16 +136,6 @@ ES_Event_t RunGameDisplayService(ES_Event_t ThisEvent)
   {
     Score = ThisEvent.EventParam;
   }
-  else if (ThisEvent.EventType == OVEN_GAUGE)
-  {
-    OvenGoal  = GAUGE_GOAL(ThisEvent.EventParam);
-    OvenLevel = GAUGE_LEVEL(ThisEvent.EventParam);
-  }
-  else if (ThisEvent.EventType == CUT_GAUGE)
-  {
-    CutGoal  = GAUGE_GOAL(ThisEvent.EventParam);
-    CutLevel = GAUGE_LEVEL(ThisEvent.EventParam);
-  }
 
 #ifdef GDS_TEST_KEYS
   if (ThisEvent.EventType == ES_NEW_KEY)
@@ -180,8 +156,7 @@ ES_Event_t RunGameDisplayService(ES_Event_t ThisEvent)
         DB_printf("\r\nGDS test keys:\r\n");
         DB_printf("  w=Welcome e=SetupGame c=Countdown p=PlayGame g=GameOver\r\n");
         DB_printf("  3/2/1/0=countdown number (in Countdown)\r\n");
-        DB_printf("  t=time-1  s=score+1 (shown in PlayGame)\r\n");
-        DB_printf("  o=oven level+8  k=cut level+51  n=new goals, levels 0\r\n\r\n");
+        DB_printf("  t=time-1  s=score+1 (shown in PlayGame)\r\n\r\n");
 #endif
         // GameManagerSM also starts in Welcome; show it on power-up
         EnterScreen(GDS_Welcome);
@@ -207,7 +182,6 @@ ES_Event_t RunGameDisplayService(ES_Event_t ThisEvent)
       {
         char Buf[6];
         DB_printf("GDS [Countdown]: showing %u\r\n", ThisEvent.EventParam);
-        StripsForCountdown(ThisEvent.EventParam);
         if (ThisEvent.EventParam == 0)
         {
           ShowMessage(GO_MSG);
@@ -228,13 +202,6 @@ ES_Event_t RunGameDisplayService(ES_Event_t ThisEvent)
       {
         DB_printf("GDS [PlayGame]: time=%u score=%u\r\n", TimeLeft, Score);
         DrawPlayScreen();   // values were stored above
-      }
-      else if ((ThisEvent.EventType == OVEN_GAUGE) ||
-               (ThisEvent.EventType == CUT_GAUGE))
-      {
-        DB_printf("GDS [PlayGame]: oven %u/%u  cut %u/%u\r\n",
-                  OvenLevel, OvenGoal, CutLevel, CutGoal);
-        SendGauges();       // values were stored above
       }
     }
     break;
@@ -293,8 +260,6 @@ static void EnterScreen(GameDisplayServiceState_t NewState)
   // Leaving whatever we were on: stop any scrolling
   ES_Timer_StopTimer(SCROLL_TIMER);
   IsScrolling = false;
-
-  StripsForScreen(NewState);
 
   switch (NewState)
   {
@@ -484,73 +449,6 @@ static void WriteRowsAndUpdate(const uint32_t Rows[])
 }
 
 /****************************************************************************
- StripsForScreen
-   What the two NeoPixel strips show on each screen. GDS decides, NPSS draws.
- ****************************************************************************/
-static void StripsForScreen(GameDisplayServiceState_t NewState)
-{
-  switch (NewState)
-  {
-    case GDS_Welcome:
-    case GDS_GameOver:
-      // Idle "attract" animation to draw people over
-      NPS_SetPattern(NPS_STRIP_BOTH, NPS_PAT_RAINBOW, NPS_BLACK);
-      break;
-
-    case GDS_SetupGame:
-      NPS_SetPattern(NPS_STRIP_BOTH, NPS_PAT_BLINK, NPS_YELLOW);
-      break;
-
-    case GDS_Countdown:
-      StripsForCountdown(COUNTDOWN_START);
-      break;
-
-    case GDS_PlayGame:
-      // A = oven gauge, B = cut gauge. Fresh game: nothing filled yet;
-      // keep whatever goals OvenSM/SlicerSM have already sent.
-      OvenLevel = 0;
-      CutLevel  = 0;
-      SendGauges();
-      NPS_SetPattern(NPS_STRIP_BOTH, NPS_PAT_GAUGE, NPS_BLACK);
-      break;
-
-    default:
-      NPS_SetPattern(NPS_STRIP_BOTH, NPS_PAT_OFF, NPS_BLACK);
-      break;
-  }
-}
-
-/****************************************************************************
- StripsForCountdown
-   3 = red, 2 = orange, 1 = yellow, 0 (GO!) = green.
- ****************************************************************************/
-static void StripsForCountdown(uint16_t Number)
-{
-  NPS_Color_t C;
-  switch (Number)
-  {
-    case 3:  C = NPS_RED;    break;
-    case 2:  C = NPS_ORANGE; break;
-    case 1:  C = NPS_YELLOW; break;
-    default: C = NPS_GREEN;  break;
-  }
-  NPS_SetPattern(NPS_STRIP_BOTH, NPS_PAT_SOLID, C);
-}
-
-/****************************************************************************
- SendGauges
-   Pushes the stored oven / cut goal + level to the NeoPixel strips.
-   (NPSS only redraws; it decides green / blue / red from goal vs level.)
- ****************************************************************************/
-static void SendGauges(void)
-{
-  NPS_SetGoal(NPS_STRIP_A, OvenGoal);
-  NPS_SetLevel(NPS_STRIP_A, OvenLevel);
-  NPS_SetGoal(NPS_STRIP_B, CutGoal);
-  NPS_SetLevel(NPS_STRIP_B, CutLevel);
-}
-
-/****************************************************************************
  UIntToString
    Value as decimal into pOut (needs 6 chars). Returns number of digits.
  ****************************************************************************/
@@ -629,27 +527,6 @@ static void HandleTestKey(char Key)
       DB_printf("time -> %u", E.EventParam);
       DB_printf((CurrentState == GDS_PlayGame) ? "\r\n"
                 : "  (stored; shown once you press p)\r\n");
-      break;
-    case 'o':
-      E.EventType  = OVEN_GAUGE;
-      E.EventParam = GAUGE_PARAM(OvenGoal,
-                       (OvenLevel > 247) ? 255 : (OvenLevel + 8));
-      DB_printf("oven level -> %u (goal %u)\r\n",
-                GAUGE_LEVEL(E.EventParam), OvenGoal);
-      break;
-    case 'k':
-      E.EventType  = CUT_GAUGE;
-      E.EventParam = GAUGE_PARAM(CutGoal,
-                       (CutLevel > 204) ? 255 : (CutLevel + 51));
-      DB_printf("cut level -> %u (goal %u)\r\n",
-                GAUGE_LEVEL(E.EventParam), CutGoal);
-      break;
-    case 'n':
-      // Pretend OvenSM / SlicerSM picked new goals
-      E.EventType = OVEN_GAUGE; E.EventParam = GAUGE_PARAM(176, 0);
-      PostToGameDisplayService(E);
-      E.EventType = CUT_GAUGE;  E.EventParam = GAUGE_PARAM(153, 0);
-      DB_printf("new goals: oven 176, cut 153\r\n");
       break;
     case 's':
       E.EventType = UPDATE_SCORE; E.EventParam = Score + 1;

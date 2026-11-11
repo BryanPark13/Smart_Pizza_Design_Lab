@@ -306,10 +306,8 @@ typedef enum
   /*****************GameDisplayService Events*******************/
   UPDATE_DISPLAY,
   GDS_NEW_STATE,
-  COUNTDOWN,
-  UPDATE_TIME,
-  UPDATE_SCORE,
-  DISPLAY_UPDATE_COMPLETE,
+  // COUNTDOWN/UPDATE_TIME/UPDATE_SCORE: GameManagerSM section above
+  // DISPLAY_UPDATE_COMPLETE: LEDMatrixService section below
 
   /*****************LEDMatrixService Events*******************/
   DM_UPDATE_STEP,
@@ -317,9 +315,9 @@ typedef enum
   DISPLAY_UPDATE_COMPLETE,
 
   /*****************NeoPixelStripService Events*******************/
-  NPS_SET_PATTERN,          /* param: strip | pattern | color (NPS_SetPattern) */
-  NPS_SET_LEVEL,            /* param: strip | level 0-255 (NPS_SetLevel)      */
-  NPS_SET_GOAL,             /* param: strip | goal 0-255  (NPS_SetGoal)       */
+  /* NPSS listens to: WELCOME, GAME_SETUP, GAME_START, GAME_OVER (GameManagerSM)
+     NEW_PIZZA, COOK_TICK_RAW, COOK_TICK, COOK_TICK_BURNT, NO_PIZZA (OvenSM)
+     NEW_PIZZA_TO_CUT, ONE_CUT..FOUR_CUT, PIZZA_CUT_DONE (SlicerSM)       */
 
   /*****************CookSingleLEDService Events*******************/
 
@@ -382,7 +380,7 @@ typedef enum
 #define TIMER5_RESP_FUNC PostToGameDisplayService
 #define TIMER6_RESP_FUNC PostToOvenSM
 #define TIMER7_RESP_FUNC PostToOvenSM
-#define TIMER8_RESP_FUNC TIMER_UNUSED
+#define TIMER8_RESP_FUNC PostToNeoPixelStripService
 #define TIMER9_RESP_FUNC TIMER_UNUSED
 #define TIMER10_RESP_FUNC TIMER_UNUSED
 #define TIMER11_RESP_FUNC TIMER_UNUSED
@@ -406,8 +404,8 @@ typedef enum
 #define SCROLL_TIMER         5
 #define COOK_TICK_TIMER      6
 #define WAIT_NEW_PIZZA_TIMER 7
+#define NEOPIXEL_TIMER       8
 
-#define SCROLL_TIMER 5
 
 
 #endif /* ES_CONFIGURE_H */

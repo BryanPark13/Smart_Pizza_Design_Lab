@@ -40,6 +40,17 @@
 // actual functionsdefinition
 #include "EventCheckers.h"
 
+/****************************************************************************
+ Function
+   MagAngleSensor
+ Parameters
+   Rotation Angle (in degrees)
+ Returns
+   bool: true if a new event was detected
+ Description
+   Checks the magnetic angle sensor for a change in rotation angle and posts an event if a new angle is detected.
+****************************************************************************/
+
 // This is the event checking function sample. It is not intended to be
 // included in the module. It is only here as a sample to guide you in writing
 // your own event checkers

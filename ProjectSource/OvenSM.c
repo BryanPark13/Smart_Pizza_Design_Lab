@@ -307,6 +307,7 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
                 DB_printf("OvenSM: received COOK_PAN_OUT, state StillRaw -> ReadyPanOut\r\n");
                 ES_Timer_StopTimer(COOK_TICK_TIMER);
                 NewEventToPost.EventType = NEW_PIZZA;
+                NewEventToPost.EventParam = TargetCookTime;
                 PostToNeoPixelStripService(NewEventToPost);                   
                 CurrentState = ReadyPanOut;
             }
