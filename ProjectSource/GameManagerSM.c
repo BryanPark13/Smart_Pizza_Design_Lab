@@ -30,27 +30,58 @@
 #include "NeoPixelStripService.h"
 #include "GameDisplayService.h"
 #include "SoundService.h"
+#include "TreatServoService.h"
 
 /*----------------------------- Module Defines ----------------------------*/
+// Use keypress to simulate events received, for debugging
+#define GM_TEST_KEYS
+
+
 // Time-related defines
 #define ONE_SEC            1000            // ms
 #define GAME_LENGTH_SEC    60              // s
 #define COUNTDOWN_SEC      3               // s
 #define INACTIVITY_TIME    (20 * ONE_SEC)  // ms
 #define GAMEOVER_HOLD_TIME (10 * ONE_SEC)  // ms
+
+// Score limits (4-digit display, no minus sign)
+#define MIN_SCORE          0
+#define MAX_SCORE          9999
  
 /*---------------------------- Module Functions ---------------------------*/
 /* prototypes for private functions for this machine.They should be functions
    relevant to the behavior of this state machine
 */
-
+static void PostEvent(bool (*PostFunc)(ES_Event_t), ES_EventType_t Type,
+                      uint16_t Param);
+static void PostToAll(ES_EventType_t Type, uint16_t Param);
+static void PostToGDSNewState(GameManagerSMState_t NewState);
+static void AddToTotalScore(uint16_t Points);
+static bool IsPlayerActivity(ES_EventType_t Type);
+#ifdef GM_TEST_KEYS
+static void HandleTestKey(char Key);
+#endif
+ 
+// transition functions (entry actions for each state)
+static void EnterWelcome(void);
+static void EnterSetupGame(void);
+static void EnterCountdown(void);
+static void EnterPlayGame(void);
+static void EnterGameOver(bool DispenseTreat);
 
 /*---------------------------- Module Variables ---------------------------*/
 static GameManagerSMState_t CurrentState;
 static uint8_t MyPriority;
-static uint8_t CountdownTime = COUNTDOWN_SEC;
+
+static uint8_t  CountdownTime;      // 3, 2, 1, 0
+static uint8_t  TimeLeft;           // seconds left in the game
+static uint16_t TotalScore;
+static uint8_t  NumPizzasCooked;
+static uint8_t  NumPizzasCut;
 
 /*------------------------------ Module Code ------------------------------*/
+
+
 
 /****************************************************************************
 InitGameManagerSM
@@ -67,6 +98,16 @@ bool InitGameManagerSM(uint8_t Priority)
     puts("\rStarting ME218a-CHEF-Project \r");
     DB_printf( "compiled at %s on %s\n", __TIME__, __DATE__);
     DB_printf( "This debug line is in GameManagerSM\r\n\n");
+
+    #ifdef GM_TEST_KEYS
+    DB_printf("GameManagerSM: Keypress to simulate events received, for debugging\r\n");
+    DB_printf("s for START_BTN_PRESS \r\n");
+    DB_printf("o for OVEN_READY \r\n");
+    DB_printf("k for NEW_PIZZA_COOKED (500 pts) \r\n");
+    DB_printf("f for FINAL_CUT_MADE (300 pts) \r\n");
+    DB_printf("a for player activity (resets inactivity timer) \r\n");
+    #endif  // GM_TEST_KEYS
+
 
     ThisEvent.EventType = ES_INIT;
 
@@ -98,11 +139,15 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
 
     ReturnEvent.EventType = ES_NO_EVENT; //assume no errors
 
+    #ifdef GM_TEST_KEYS
     if (ThisEvent.EventType == ES_NEW_KEY) // keypress for debugging
-    {   
+    {
         DB_printf("ES_NEW_KEY received with -> %c <- in GameManagerSM\r\n",
-            (char)ThisEvent.EventParam);   
+            (char)ThisEvent.EventParam);
+        HandleTestKey((char)ThisEvent.EventParam);
+        return ReturnEvent;
     }
+    #endif  // GM_TEST_KEYS
 
     switch (CurrentState)
     {
@@ -110,7 +155,7 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == ES_INIT)
             {
-                CurrentState = Welcome; 
+                EnterWelcome();            
             }
         }
         break;
@@ -119,6 +164,7 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == START_BTN_PRESS)
             {
+                EnterSetupGame();
                 CurrentState = SetupGame;
             }
         }
@@ -128,29 +174,88 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == OVEN_READY) // Transition condition after oven is ready (Pan is pulled out)
             {
-                CurrentState = Countdown;
+                EnterCountdown();
             }
             else if ((ThisEvent.EventType == ES_TIMEOUT) && (ThisEvent.EventParam == INACTIVITY_TIMER)) // Timeout condition after Start Button was pressed
             {
-                
-                CurrentState = Welcome;
+                // Nobody pulled the pan out: reset everyone (OvenSM is
+                // waiting in OvenSetup) and go back to Welcome, no treat
+                DB_printf("GameManagerSM: inactivity timeout, SetupGame -> Welcome\r\n");
+                PostToAll(GAME_OVER, 0);
+                EnterWelcome();
             }
         }
         break;
 
         case Countdown: // 3 - 2 - 1 Start
         {
-            if ((ThisEvent.EventType == ES_TIMEOUT) && (ThisEvent.EventParam == COUNTDOWN_TIMER))
+            if ((ThisEvent.EventType == ES_TIMEOUT) && 
+                (ThisEvent.EventParam == COUNTDOWN_TIMER))
             {
-                CountdownTime-=1;
                 if (CountdownTime > 0)
                 {
-                    //Post to Display the message + countdown number
+                    CountdownTime-=1;
+                    // Shows 2, then 1, then "GO!", one per second
+                    PostEvent(PostToGameDisplayService, COUNTDOWN, CountdownTime);
+                    ES_Timer_InitTimer(COUNTDOWN_TIMER, ONE_SEC);
                 }
                 else
                 {
-                    CurrentState = PlayGame;
+                    EnterPlayGame(); 
                 }
+            }
+        }
+        break;
+
+        case PlayGame: 
+        {
+            if ((ThisEvent.EventType == ES_TIMEOUT) && 
+                (ThisEvent.EventParam == GAME_TICK_TIMER))
+            {
+                TimeLeft -= 1;
+                PostEvent(PostToGameDisplayService, UPDATE_TIME, TimeLeft);
+                if (TimeLeft == 0) { 
+                    EnterGameOver(/*DispenseTreat=*/true); 
+                }
+                else 
+                { 
+                    ES_Timer_InitTimer(GAME_TICK_TIMER, ONE_SEC);
+                }
+            }
+            else if (ThisEvent.EventType == NEW_PIZZA_COOKED) // from OvenSM
+            {
+                NumPizzasCooked++;
+                AddToTotalScore(ThisEvent.EventParam);
+                PostEvent(PostToGameDisplayService, UPDATE_SCORE, TotalScore);
+                DB_printf("GameManagerSM: pizza cooked (%u pts), total %u\r\n",
+                          ThisEvent.EventParam, TotalScore);
+            }
+            else if (ThisEvent.EventType == FINAL_CUT_MADE) // from SlicerSM
+            {
+                NumPizzasCut++;
+                AddToTotalScore(ThisEvent.EventParam);
+                PostEvent(PostToGameDisplayService, UPDATE_SCORE, TotalScore);
+                DB_printf("GameManagerSM: pizza cut (%u pts), total %u\r\n",
+                          ThisEvent.EventParam, TotalScore);
+            }
+            else if ((ThisEvent.EventType == ES_TIMEOUT) &&
+                     (ThisEvent.EventParam == INACTIVITY_TIMER))  //Inactivity timeout
+            {
+                EnterGameOver(false);      
+            }
+            else if (IsPlayerActivity(ThisEvent.EventType))  //User input resets inactivity timer
+            {
+                ES_Timer_InitTimer(INACTIVITY_TIMER, INACTIVITY_TIME);
+            }
+        }
+        break;
+
+        case GameOver: 
+        {
+            if ((ThisEvent.EventType == ES_TIMEOUT) &&
+                (ThisEvent.EventParam == GAMEOVER_HOLD_TIMER))
+            {
+                EnterWelcome();
             }
         }
         break;
@@ -175,8 +280,170 @@ GameManagerSMState_t QueryGameManagerSM(void)
  private functions (helper functions)
  ***************************************************************************/
 
+#ifdef GM_TEST_KEYS
+/* Stand-in for the event checkers and the other SMs. */
+static void HandleTestKey(char Key)
+{
+    ES_Event_t NewEvent;
+    NewEvent.EventParam = 0;
+ 
+    switch (Key)
+    {
+        case 's': NewEvent.EventType = START_BTN_PRESS;                          break;
+        case 'o': NewEvent.EventType = OVEN_READY;                               break;
+        case 'k': NewEvent.EventType = NEW_PIZZA_COOKED; NewEvent.EventParam = 500; break;
+        case 'f': NewEvent.EventType = FINAL_CUT_MADE;   NewEvent.EventParam = 300; break;
+        case 'a': NewEvent.EventType = COOK_PAN_IN;                              break;
+        default:  return;   // not one of ours
+    }
+    PostToGameManagerSM(NewEvent);
+}
+#endif  // GM_TEST_KEYS
+
+ 
+/* Build and post an event in one line. */
+static void PostEvent(bool (*PostFunc)(ES_Event_t), ES_EventType_t Type,
+                      uint16_t Param)
+{
+    ES_Event_t NewEvent;
+    NewEvent.EventType = Type;
+    NewEvent.EventParam = Param;
+    PostFunc(NewEvent);
+}
+
+/* Post to every service */
+static void PostToAll(ES_EventType_t Type, uint16_t Param)
+{
+    ES_Event_t NewEvent;
+    NewEvent.EventType = Type;
+    NewEvent.EventParam = Param;
+    ES_PostAll(NewEvent);
+}
+
+
+static void PostToGDSNewState(GameManagerSMState_t NewState)
+{
+    PostEvent(PostToGameDisplayService, GDS_NEW_STATE, (uint16_t)NewState);
+}
+
+
+/* Events that are considered player activity to reset inactivity timer */
+static bool IsPlayerActivity(ES_EventType_t Type)
+{
+    return ((Type == COOK_PAN_IN)   || (Type == COOK_PAN_OUT) ||
+            (Type == CUT_BTN_PRESS) || (Type == CUT_PAN_MOVED));
+}
+
+
+static void AddToTotalScore(uint16_t Points)
+{
+    uint32_t NewScore = (uint32_t)TotalScore + Points;
+ 
+    if (NewScore > MAX_SCORE)
+    {
+        DB_printf("GameManagerSM: score %u + %u exceeds max %u\r\n",
+                  TotalScore, Points, MAX_SCORE);
+        NewScore = MAX_SCORE;
+    }
+    TotalScore = (uint16_t)NewScore;
+}
 
 /***************************************************************************
  private functions (transition functions)
  ***************************************************************************/
-    
+
+ /* Idle screen. Reset the score and tell every service to reset its
+   hardware (knife up, treat servo reset, LEDs and strip off). */
+static void EnterWelcome(void)
+{
+    DB_printf("GameManagerSM: -> Welcome\r\n");
+    CurrentState = Welcome;
+ 
+    ES_Timer_StopTimer(INACTIVITY_TIMER);
+    ES_Timer_StopTimer(COUNTDOWN_TIMER);
+    ES_Timer_StopTimer(GAME_TICK_TIMER);
+    ES_Timer_StopTimer(GAMEOVER_HOLD_TIMER);
+ 
+    TotalScore      = 0;
+    NumPizzasCooked = 0;
+    NumPizzasCut    = 0;
+ 
+    PostToAll(WELCOME, 0);
+    PostToGDSNewState(Welcome);
+}
+
+
+
+/* Start btn pressed: ask the oven to check the pan is out. */
+static void EnterSetupGame(void)
+{
+    DB_printf("GameManagerSM: -> SetupGame\r\n");
+    CurrentState = SetupGame;
+ 
+    ES_Timer_InitTimer(INACTIVITY_TIMER, INACTIVITY_TIME);
+    PostEvent(PostToOvenSM, GAME_SETUP, 0);
+    PostToGDSNewState(SetupGame);
+}
+
+
+/* Pan is out: 3, 2, 1, START! one second apart. */
+static void EnterCountdown(void)
+{
+    DB_printf("GameManagerSM: -> Countdown\r\n");
+    CurrentState = Countdown;
+ 
+    ES_Timer_InitTimer(INACTIVITY_TIMER, INACTIVITY_TIME);  // 20s inactivity timer
+    CountdownTime = COUNTDOWN_SEC;          // reset every game
+    PostToGDSNewState(Countdown);         // display shows 3 on entry
+    // PostEvent(PostToGameDisplayService, COUNTDOWN, CountdownTime); // redundant 
+    ES_Timer_InitTimer(COUNTDOWN_TIMER, ONE_SEC);
+}
+
+static void EnterPlayGame(void)
+{
+    DB_printf("GameManagerSM: -> PlayGame\r\n");
+    CurrentState = PlayGame;
+ 
+    TimeLeft        = GAME_LENGTH_SEC;
+    TotalScore      = 0;
+    NumPizzasCooked = 0;
+    NumPizzasCut    = 0;
+ 
+    PostToGDSNewState(PlayGame);
+    PostEvent(PostToGameDisplayService, UPDATE_TIME, TimeLeft);
+    PostEvent(PostToGameDisplayService, UPDATE_SCORE, TotalScore);
+ 
+    PostEvent(PostToOvenSM, GAME_START, 0);
+    PostEvent(PostToSlicerSM, GAME_START, 0);
+ 
+    ES_Timer_InitTimer(GAME_TICK_TIMER, ONE_SEC);
+    ES_Timer_InitTimer(INACTIVITY_TIMER, INACTIVITY_TIME);
+}
+
+static void EnterGameOver(bool DispenseTreat)
+{
+    DB_printf("GameManagerSM: -> GameOver (%s), score %u, cooked %u, cut %u\r\n",
+              DispenseTreat ? "60s up" : "20s inactive",
+              TotalScore, NumPizzasCooked, NumPizzasCut);
+    CurrentState = GameOver;
+ 
+    ES_Timer_StopTimer(GAME_TICK_TIMER);
+    ES_Timer_StopTimer(INACTIVITY_TIMER);
+ 
+    // Stop whatever is happening everywhere: LEDs off, servos safe, sound
+    PostToAll(GAME_OVER, TotalScore);
+ 
+    // Final score must reach the display before its GameOver screen,
+    // because that screen draws the last UPDATE_SCORE it received
+    PostEvent(PostToGameDisplayService, UPDATE_SCORE, TotalScore);
+    PostToGDSNewState(GameOver);
+ 
+    if (DispenseTreat)
+    {
+        // Separate event, so an inactivity GAME_OVER never dispenses a treat
+        PostEvent(PostToTreatServoService, DISPENSE_TREAT, 0);
+    }
+ 
+    ES_Timer_InitTimer(GAMEOVER_HOLD_TIMER, GAMEOVER_HOLD_TIME);
+}
+

@@ -286,7 +286,7 @@ typedef enum
   COOK_TICK_BURNT,  // to NeoPixelStripService and SoundService
   NO_PIZZA,         // to NeoPixelStripService and CookSingleLEDService
   NEW_PIZZA_COOKED, // to GameManagerSM and SlicerSM
-
+  DISPENSE_TREAT,   // to TreatServoService
 
   /*****************SlicerSM Events*******************/
   SLICER_READY,
