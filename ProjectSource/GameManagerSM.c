@@ -34,7 +34,10 @@
 
 /*----------------------------- Module Defines ----------------------------*/
 // Use keypress to simulate events received, for debugging
-#define GM_TEST_KEYS
+// #define GM_TEST_KEYS
+
+// Print lines for debugging to Serial Monitor
+// #define GM_DEBUG
 
 
 // Time-related defines
@@ -105,7 +108,7 @@ bool InitGameManagerSM(uint8_t Priority)
     DB_printf("o for OVEN_READY \r\n");
     DB_printf("k for NEW_PIZZA_COOKED (500 pts) \r\n");
     DB_printf("f for FINAL_CUT_MADE (300 pts) \r\n");
-    DB_printf("a for player activity (resets inactivity timer) \r\n");
+    DB_printf("b for COOK_PAN_IN\r\n");
     #endif  // GM_TEST_KEYS
 
 
@@ -180,7 +183,9 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
             {
                 // Nobody pulled the pan out: reset everyone (OvenSM is
                 // waiting in OvenSetup) and go back to Welcome, no treat
-                DB_printf("GameManagerSM: inactivity timeout, SetupGame -> Welcome\r\n");
+                #ifdef GM_DEBUG
+                    DB_printf("GameManagerSM: inactivity timeout, SetupGame -> Welcome\r\n");
+                #endif
                 PostToAll(GAME_OVER, 0);
                 EnterWelcome();
             }
@@ -227,16 +232,20 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                 NumPizzasCooked++;
                 AddToTotalScore(ThisEvent.EventParam);
                 PostEvent(PostToGameDisplayService, UPDATE_SCORE, TotalScore);
-                DB_printf("GameManagerSM: pizza cooked (%u pts), total %u\r\n",
+                #ifdef GM_DEBUG
+                    DB_printf("GameManagerSM: pizza cooked (%u pts), total %u\r\n",
                           ThisEvent.EventParam, TotalScore);
+                #endif
             }
             else if (ThisEvent.EventType == FINAL_CUT_MADE) // from SlicerSM
             {
                 NumPizzasCut++;
                 AddToTotalScore(ThisEvent.EventParam);
                 PostEvent(PostToGameDisplayService, UPDATE_SCORE, TotalScore);
-                DB_printf("GameManagerSM: pizza cut (%u pts), total %u\r\n",
+                #ifdef GM_DEBUG
+                    DB_printf("GameManagerSM: pizza cut (%u pts), total %u\r\n",
                           ThisEvent.EventParam, TotalScore);
+                #endif
             }
             else if ((ThisEvent.EventType == ES_TIMEOUT) &&
                      (ThisEvent.EventParam == INACTIVITY_TIMER))  //Inactivity timeout
@@ -293,7 +302,7 @@ static void HandleTestKey(char Key)
         case 'o': NewEvent.EventType = OVEN_READY;                               break;
         case 'k': NewEvent.EventType = NEW_PIZZA_COOKED; NewEvent.EventParam = 500; break;
         case 'f': NewEvent.EventType = FINAL_CUT_MADE;   NewEvent.EventParam = 300; break;
-        case 'a': NewEvent.EventType = COOK_PAN_IN;                              break;
+        case 'b': NewEvent.EventType = COOK_PAN_IN;                              break;
         default:  return;   // not one of ours
     }
     PostToGameManagerSM(NewEvent);
@@ -377,7 +386,9 @@ static void EnterWelcome(void)
 /* Start btn pressed: ask the oven to check the pan is out. */
 static void EnterSetupGame(void)
 {
-    DB_printf("GameManagerSM: -> SetupGame\r\n");
+    #ifdef GM_DEBUG
+        DB_printf("GameManagerSM: -> SetupGame\r\n");
+    #endif
     CurrentState = SetupGame;
  
     ES_Timer_InitTimer(INACTIVITY_TIMER, INACTIVITY_TIME);
@@ -389,7 +400,9 @@ static void EnterSetupGame(void)
 /* Pan is out: 3, 2, 1, START! one second apart. */
 static void EnterCountdown(void)
 {
-    DB_printf("GameManagerSM: -> Countdown\r\n");
+    #ifdef GM_DEBUG
+        DB_printf("GameManagerSM: -> Countdown\r\n");
+    #endif
     CurrentState = Countdown;
  
     ES_Timer_InitTimer(INACTIVITY_TIMER, INACTIVITY_TIME);  // 20s inactivity timer
@@ -401,7 +414,9 @@ static void EnterCountdown(void)
 
 static void EnterPlayGame(void)
 {
-    DB_printf("GameManagerSM: -> PlayGame\r\n");
+    #ifdef GM_DEBUG
+        DB_printf("GameManagerSM: -> PlayGame\r\n");
+    #endif
     CurrentState = PlayGame;
  
     TimeLeft        = GAME_LENGTH_SEC;
@@ -422,9 +437,11 @@ static void EnterPlayGame(void)
 
 static void EnterGameOver(bool DispenseTreat)
 {
-    DB_printf("GameManagerSM: -> GameOver (%s), score %u, cooked %u, cut %u\r\n",
+    #ifdef GM_DEBUG
+        DB_printf("GameManagerSM: -> GameOver (%s), score %u, cooked %u, cut %u\r\n",
               DispenseTreat ? "60s up" : "20s inactive",
               TotalScore, NumPizzasCooked, NumPizzasCut);
+    #endif
     CurrentState = GameOver;
  
     ES_Timer_StopTimer(GAME_TICK_TIMER);
