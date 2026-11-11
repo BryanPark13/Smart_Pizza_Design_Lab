@@ -20,10 +20,19 @@
 #include "ES_Configure.h"
 #include "ES_Framework.h"
 #include "SlicerSM.h"
+#include <xc.h>
+#include "PIC32_AD_Lib.h"
+#include "bitdefs.h"
+#include "dbprintf.h"
 
 
 
 /*----------------------------- Module Defines ----------------------------*/
+// Prints every CUT_PAN_MOVED angle to the terminal. Comment out once the
+// AS5600 is confirmed working.
+//#define PAN_ANGLE_DEBUG
+
+#define PAN_ANGLE_AN_MASK  BIT12HI    // AS5600 OUT -> RB12 / AN12 (pin 23)
 
 /*---------------------------- Module Functions ---------------------------*/
 /* prototypes for private functions for this machine.They should be functions
@@ -54,7 +63,12 @@ bool InitSlicerSM(uint8_t Priority)
     MyPriority = Priority;
     
     CurrentState = SlicerInitPState;
-    
+
+    // AS5600 analog OUT on RB12/AN12. Check4PanAngle reads it every pass.
+    ANSELBbits.ANSB12 = 1;           // analog
+    TRISBbits.TRISB12 = 1;           // input
+    ADC_ConfigAutoScan(PAN_ANGLE_AN_MASK);
+
     ThisEvent.EventType = ES_INIT;
 
     if (ES_PostToService(MyPriority, ThisEvent) == true)
@@ -83,6 +97,16 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
     ES_Event_t ReturnEvent;
 
     ReturnEvent.EventType = ES_NO_EVENT; //assume no errors
+
+#ifdef PAN_ANGLE_DEBUG
+    if (ThisEvent.EventType == CUT_PAN_MOVED)
+    {
+        // counts 0..1023 -> tenths of a degree 0..3596
+        uint16_t Tenths = (uint16_t)(((uint32_t)ThisEvent.EventParam * 3600u) / 1024u);
+        DB_printf("SlicerSM: pan angle %u counts = %u.%u deg\r\n",
+                  ThisEvent.EventParam, Tenths / 10, Tenths % 10);
+    }
+#endif
 
     switch (CurrentState)
     {
