@@ -30,7 +30,13 @@
 /*----------------------------- Module Defines ----------------------------*/
 // Prints every CUT_PAN_MOVED angle to the terminal. Comment out once the
 // AS5600 is confirmed working.
-//#define PAN_ANGLE_DEBUG
+#define PAN_ANGLE_DEBUG
+
+#ifdef PAN_ANGLE_DEBUG
+#define PAN_DEBUG_PERIOD_MS 100
+#endif
+
+
 
 #define PAN_ANGLE_AN_MASK  BIT12HI    // AS5600 OUT -> RB12 / AN12 (pin 23)
 
@@ -99,14 +105,31 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
     ReturnEvent.EventType = ES_NO_EVENT; //assume no errors
 
 #ifdef PAN_ANGLE_DEBUG
-    if (ThisEvent.EventType == CUT_PAN_MOVED)
+    if (ThisEvent.EventType == ES_INIT)
+    {
+        ES_Timer_InitTimer(PAN_DEBUG_TIMER, PAN_DEBUG_PERIOD_MS);
+    }
+    // else if ((ThisEvent.EventType == ES_TIMEOUT) &&
+    //          (ThisEvent.EventParam == PAN_DEBUG_TIMER))
+    // {
+    //     uint32_t Result[1];
+    //     ADC_MultiRead(Result);
+    //     uint16_t Counts = (uint16_t)Result[0];
+    //     uint16_t Tenths = (uint16_t)(((uint32_t)Counts * 3600u) / 1024u);
+    //     DB_printf("Pan: %u counts = %u.%u deg\r\n",
+    //               Counts, Tenths / 10, Tenths % 10);
+    //     ES_Timer_InitTimer(PAN_DEBUG_TIMER, PAN_DEBUG_PERIOD_MS);
+    // }
+
+    else if (ThisEvent.EventType == CUT_PAN_MOVED)
     {
         // counts 0..1023 -> tenths of a degree 0..3596
         uint16_t Tenths = (uint16_t)(((uint32_t)ThisEvent.EventParam * 3600u) / 1024u);
-        DB_printf("SlicerSM: pan angle %u counts = %u.%u deg\r\n",
-                  ThisEvent.EventParam, Tenths / 10, Tenths % 10);
+        DB_printf("slc %u.%u deg\r\n",
+                   Tenths / 10, Tenths % 10);
     }
 #endif
+
 
     switch (CurrentState)
     {

@@ -149,6 +149,18 @@ bool Check4Keystroke(void)
 }
 
 
+
+/*----------------------------- Filter Settings ---------------------------*/
+// Each pass moves the filtered value 1/(2^PAN_FILTER_SHIFT) of the way toward
+// the new reading. 2 -> 1/4 weight. Raise to 3 or 4 for more smoothing
+// (at the cost of a little more lag).
+#define PAN_FILTER_SLOW   4    // still: heavy smoothing (1/16 weight)
+#define PAN_FILTER_FAST   1    // moving: light smoothing (1/2 weight)
+#define PAN_FAST_THRESH   12   // counts; jumps bigger than this are real motion
+#define PAN_FIX_SHIFT     6
+ 
+#define PAN_FULL_FIX      ((int32_t)ADC_FULL_TURN << PAN_FIX_SHIFT)
+
 /****************************************************************************
  Function
    Check4PanAngle
@@ -168,26 +180,58 @@ bool Check4Keystroke(void)
 ****************************************************************************/
 bool Check4PanAngle(void)
 {
-  static uint16_t LastAngle = 0xFFFF;     // forces one post on the first read
+  static bool     FirstRead = true;
+  static int32_t  FilteredFix;          // filtered angle, counts << PAN_FIX_SHIFT
+  static uint16_t LastAngle;            // last angle posted to SlicerSM
   uint32_t        Result[1];
-  uint16_t        Angle;
+  uint16_t        Raw;
+  uint16_t        Filtered;
+  int32_t         Diff;
   int16_t         Delta;
-
+ 
   ADC_MultiRead(Result);
-  Angle = (uint16_t)Result[0];
+  Raw = (uint16_t)Result[0];
+ 
+  if (FirstRead)
+  {
+    // Start the filter at the first reading so it doesn't ramp up from 0
+    FilteredFix = (int32_t)Raw << PAN_FIX_SHIFT;
+  }
+  else
+  {
+    // Step toward the new reading the short way around, so crossing
+    // 1023 -> 0 doesn't drag the filter backwards through the middle
+    Diff = ((int32_t)Raw << PAN_FIX_SHIFT) - FilteredFix;
+    if (Diff >  PAN_FULL_FIX / 2) { Diff -= PAN_FULL_FIX; }
+    if (Diff < -PAN_FULL_FIX / 2) { Diff += PAN_FULL_FIX; }
+ 
+    int32_t AbsDiff = (Diff < 0) ? -Diff : Diff;
+    uint8_t Shift = (AbsDiff > ((int32_t)PAN_FAST_THRESH << PAN_FIX_SHIFT))
+                    ? PAN_FILTER_FAST : PAN_FILTER_SLOW;
+    FilteredFix += Diff / (1 << Shift); 
 
-  Delta = (int16_t)Angle - (int16_t)LastAngle;
+    if (FilteredFix < 0)             { FilteredFix += PAN_FULL_FIX; }
+    if (FilteredFix >= PAN_FULL_FIX) { FilteredFix -= PAN_FULL_FIX; }
+  }
+ 
+  // Back to whole counts, rounded
+  Filtered = (uint16_t)((FilteredFix + (1 << (PAN_FIX_SHIFT - 1))) >> PAN_FIX_SHIFT);
+  if (Filtered >= ADC_FULL_TURN) { Filtered -= ADC_FULL_TURN; }
+ 
+  // Wrap-aware distance from the last posted angle
+  Delta = (int16_t)Filtered - (int16_t)LastAngle;
   if (Delta >  ADC_FULL_TURN / 2) { Delta -= ADC_FULL_TURN; }
   if (Delta < -ADC_FULL_TURN / 2) { Delta += ADC_FULL_TURN; }
-
-  if ((LastAngle == 0xFFFF) ||
+ 
+  if (FirstRead ||
       (Delta > PAN_ANGLE_DEADBAND) || (Delta < -PAN_ANGLE_DEADBAND))
   {
     ES_Event_t ThisEvent;
     ThisEvent.EventType  = CUT_PAN_MOVED;
-    ThisEvent.EventParam = Angle;
+    ThisEvent.EventParam = Filtered;
     PostToSlicerSM(ThisEvent);
-    LastAngle = Angle;
+    LastAngle = Filtered;
+    FirstRead = false;
     return true;
   }
   return false;
