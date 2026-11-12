@@ -266,6 +266,10 @@ typedef enum
   COOK_PAN_IN,
   COOK_PAN_OUT,
 
+  /*****************Others from EventChecker***************/
+  SOUND_COMPLETE,
+
+
   /* SM or Service that posts the event owns it */
 
   /*****************GameMangerSM Events*******************/
@@ -320,7 +324,6 @@ typedef enum
   /*****************CutSingleLEDService Events*******************/
 
   /*****************SoundService Events*******************/
-  SOUND_COMPLETE,
 
   /*****************TreatServoService Events*******************/
   TREAT_COMPLETE,
@@ -359,7 +362,7 @@ typedef enum
 
 /****************************************************************************/
 // This is the list of event checking functions
-#define EVENT_CHECK_LIST Check4Keystroke
+#define EVENT_CHECK_LIST Check4Keystroke, Check4SoundComplete
 
 /****************************************************************************/
 // These are the definitions for the post functions to be executed when the

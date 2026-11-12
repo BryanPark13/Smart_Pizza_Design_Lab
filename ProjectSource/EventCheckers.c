@@ -119,3 +119,23 @@ bool Check4Keystroke(void)
   return false;
 }
 
+
+bool Check4SoundComplete(void)
+{
+    static uint8_t LastAct = 1;          // Act idles HIGH
+    bool ReturnVal = false;
+    uint8_t CurrentAct = PORTBbits.RB4;
+    
+    if (CurrentAct != LastAct)
+    {
+        if (CurrentAct == 1)             // LOW -> HIGH = sound finished
+        {
+            ES_Event_t ThisEvent;
+            ThisEvent.EventType = SOUND_COMPLETE;
+            PostToSoundService(ThisEvent);
+            ReturnVal = true;
+        }
+        LastAct = CurrentAct;
+    }
+    return ReturnVal;
+}
