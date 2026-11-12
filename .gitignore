@@ -68,3 +68,4 @@ desktop.ini
 
 # ---- VS Code settings ----
 .vscode/settings.json
+.vscode/*.mplab-local.json
