@@ -32,7 +32,6 @@
 // #define TREAT_SERVO_TEST_KEYS
 
 #define SERVO_CHANNEL     2           // OC2 (legal OC2 pins: RA1 RB1 RB5 RB8 RB11)
-#define SERVO_PIN         PWM_RPB5    // pin 14
 
 #define TICKS_PER_US_X2   5           // 0.4 us/tick -> ticks = us * 5 / 2
 
@@ -66,11 +65,6 @@ bool InitTreatServoService(uint8_t Priority)
 
   MyPriority = Priority;
 
-  // PWM hardware: Timer2/3 at 50 Hz, OC1..OC2 in PWM mode, OC2 -> RB5
-  PWMSetup_BasicConfig(SERVO_CHANNEL);
-  PWMSetup_AssignChannelToTimer(SERVO_CHANNEL, _Timer2_);
-  PWMSetup_MapChannelToOutputPin(SERVO_CHANNEL, SERVO_PIN);
-  SetServoPulseUs(HOME_PULSE_US);    // park at home on power-up
 
   CurrentState = TreatServo_InitPState;
 
@@ -107,6 +101,8 @@ ES_Event_t RunTreatServoService(ES_Event_t ThisEvent)
     {
       if (ES_INIT == ThisEvent.EventType)
       {
+        
+        SetServoPulseUs(HOME_PULSE_US);    // park at home on power-up
         CurrentState = TreatServoIdle;
       }
     }

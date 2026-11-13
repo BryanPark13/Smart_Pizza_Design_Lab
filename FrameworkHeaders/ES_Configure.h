@@ -383,7 +383,7 @@ typedef enum
 #define TIMER8_RESP_FUNC PostToCutSingleLEDService
 #define TIMER9_RESP_FUNC PostToSlicerSM
 #define TIMER10_RESP_FUNC PostToTreatServoService
-#define TIMER11_RESP_FUNC TIMER_UNUSED
+#define TIMER11_RESP_FUNC PostToKnifeSM
 #define TIMER12_RESP_FUNC TIMER_UNUSED
 #define TIMER13_RESP_FUNC TIMER_UNUSED
 #define TIMER14_RESP_FUNC TIMER_UNUSED
@@ -407,6 +407,6 @@ typedef enum
 #define CUT_LED_BLINK_TIMER  8
 #define PAN_DEBUG_TIMER      9
 #define TREAT_SERVO_TIMER    10
-
+#define KNIFE_STEP_TIMER     11
 
 #endif /* ES_CONFIGURE_H */
