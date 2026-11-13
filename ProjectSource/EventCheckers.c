@@ -50,7 +50,7 @@
 // #define BTN_DEBUG
 
 // Prints every beam change to the terminal. Comment out once it works.
-#define IR_DEBUG
+// #define IR_DEBUG
 
 
 
