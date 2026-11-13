@@ -272,6 +272,8 @@ bool Check4PanAngle(void)
     ThisEvent.EventType  = CUT_PAN_MOVED;
     ThisEvent.EventParam = Filtered;
     PostToSlicerSM(ThisEvent);
+    PostToKnifeSM(ThisEvent);
+    PostToGameManagerSM(ThisEvent);
     LastAngle = Filtered;
     FirstRead = false;
     return true;
