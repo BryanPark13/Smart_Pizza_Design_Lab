@@ -13,16 +13,20 @@
      NEW_PIZZA(target ms)  -> clear, one BLUE pixel at the target time
      COOK_TICK_RAW / COOK_TICK(cook ms) -> GREEN fills from the left
                               toward the blue pixel (blue stays visible)
-     COOK_TICK_BURNT       -> whole cook bar RED
+     fill past blue        -> the fill turns RED and keeps growing red;
+                              the blue target pixel stays blue
      NO_PIZZA              -> cook bar off
      The bar spans MAX_COOK_DISPLAY_MS, so one pixel = 1/3 s.
 
    Pixels 45..89  CUT bar (from SlicerSM)
      NEW_PIZZA_TO_CUT(N)   -> clear, block N lit BLUE (N = cuts needed)
-     ONE_CUT..FOUR_CUT     -> blocks 1..k turn GREEN, creeping toward blue;
-                              the final cut turns the blue block green too
+     ONE_CUT..FOUR_CUT     -> k cuts done: blocks 1..k GREEN, creeping
+                              toward the blue block
+     CUT_COMPLETE          -> one more cut (use for cuts past FOUR_CUT)
+     more cuts than N      -> the fill turns RED and keeps growing red;
+                              the blue goal block stays blue
      PIZZA_CUT_DONE        -> cut bar off
-     The bar is split into MAX_CUTS equal blocks with a 1-pixel gap.
+     The bar is split into CUT_NUM_BLOCKS blocks with a 1-pixel gap.
 
    WELCOME / GAME_OVER clear the whole strip.
 
@@ -34,8 +38,9 @@
    SCK2 is fixed on RB15 (pin 26) and toggles while sending: leave pin 26
    unconnected (this PIC has no DISSCK bit to turn it off).
    The strip needs 5 V; tie its GND to the PIC GND. If the strip ignores
-   the 3.3 V data line, add a 74AHCT125 level shifter (or a pull-up to 5 V
-   with the pin in open-drain mode).
+   the 3.3 V data line (first pixel flickers / shows wrong colors), add a
+   74AHCT125 level shifter. Do NOT pull RB13 up to 5 V: it is an analog
+   pin (AN11) and is not 5 V tolerant.
 
  Notes
    Sending a frame blocks for ~2.6 ms (810 SPI bytes at 2.5 MHz). The SPI
@@ -59,7 +64,7 @@
 
 /*----------------------------- Module Defines ----------------------------*/
 // Uncomment for bench testing from the terminal (see HandleTestKey)
-// #define NEOPIXEL_TEST_KEYS
+#define NEOPIXEL_TEST_KEYS
 
 #define NUM_PIXELS            90u
 #define BYTES_PER_PIXEL       3u
@@ -82,9 +87,9 @@
 // Cut bar
 #define CUT_FIRST_PIXEL       45u
 #define CUT_NUM_PIXELS        45u
-#define MAX_CUTS              4u     // ONE_CUT .. FOUR_CUT
-#define CUT_BLOCK_PITCH       (CUT_NUM_PIXELS / MAX_CUTS)   // 11
-#define CUT_BLOCK_LEN         (CUT_BLOCK_PITCH - 1u)        // 10 lit, 1 gap
+#define CUT_NUM_BLOCKS        7u     // room for N cuts plus over-cuts
+#define CUT_BLOCK_PITCH       (CUT_NUM_PIXELS / CUT_NUM_BLOCKS)   // 6
+#define CUT_BLOCK_LEN         (CUT_BLOCK_PITCH - 1u)              // 5 lit, 1 gap
 
 // Brightness: 0..255 per channel. Keep low: 180 LEDs at full white would
 // pull ~10 A. These levels are bright enough indoors.
@@ -269,9 +274,9 @@ static bool HandleGameEvent(ES_Event_t ThisEvent)
 
     case NEW_PIZZA_TO_CUT:                // param = number of cuts needed
       CutsNeeded = (uint8_t)ThisEvent.EventParam;
-      if (CutsNeeded > MAX_CUTS)
+      if (CutsNeeded > CUT_NUM_BLOCKS)
       {
-        CutsNeeded = MAX_CUTS;
+        CutsNeeded = CUT_NUM_BLOCKS;
       }
       CutsDone = 0;
       DrawCutBar();
@@ -281,6 +286,14 @@ static bool HandleGameEvent(ES_Event_t ThisEvent)
     case TWO_CUT:   CutsDone = 2; DrawCutBar(); break;
     case THREE_CUT: CutsDone = 3; DrawCutBar(); break;
     case FOUR_CUT:  CutsDone = 4; DrawCutBar(); break;
+
+    case CUT_COMPLETE:                    // one more cut, any count
+      if (CutsDone < 255u)
+      {
+        CutsDone++;
+      }
+      DrawCutBar();
+      break;
 
     case PIZZA_CUT_DONE:
       CutsNeeded = 0;
@@ -295,8 +308,8 @@ static bool HandleGameEvent(ES_Event_t ThisEvent)
   return true;
 }
 
-/* Cook bar: green fill up to the elapsed time, blue target on top,
-   everything red once burnt. */
+/* Cook bar: fill up to the elapsed time (green, red once past the target),
+   blue target always on top. */
 static void DrawCookBar(void)
 {
   FillPixels(COOK_FIRST_PIXEL, COOK_NUM_PIXELS, OFF);
@@ -304,12 +317,6 @@ static void DrawCookBar(void)
   {
     return;
   }
-  if (CookBurnt)
-  {
-    FillPixels(COOK_FIRST_PIXEL, COOK_NUM_PIXELS, RED);
-    return;
-  }
-
   // pixels lit for a time t: t * 45 / 15000, i.e. one pixel per 1/3 s
   uint32_t Filled = ((uint32_t)CookElapsedMs * COOK_NUM_PIXELS) /
                     MAX_COOK_DISPLAY_MS;
@@ -328,15 +335,23 @@ static void DrawCookBar(void)
     Target = COOK_NUM_PIXELS;
   }
 
-  FillPixels(COOK_FIRST_PIXEL, (uint8_t)Filled, GREEN);
+  // Display rule: once the fill passes the blue target, the whole fill
+  // turns red and keeps growing red; the blue target stays blue. (OvenSM
+  // only scores it burnt at 1.5x target.)
+  Color_t FillColor = ((Filled > Target) || CookBurnt) ? RED : GREEN;
+
+  FillPixels(COOK_FIRST_PIXEL, (uint8_t)Filled, FillColor);
   // the target pixel is the last one lit at exactly the target time
   SetPixel(COOK_FIRST_PIXEL + (uint8_t)Target - 1u, BLUE);
 }
 
-/* Cut bar: blocks 1..CutsDone green, block CutsNeeded blue until cut. */
+/* Cut bar: one block per cut done (green, red once past the goal),
+   blue goal block always on top. Same rule as the cook bar. */
 static void DrawCutBar(void)
 {
   uint8_t Block;
+  uint8_t Filled;
+  Color_t FillColor;
 
   FillPixels(CUT_FIRST_PIXEL, CUT_NUM_PIXELS, OFF);
   if (0u == CutsNeeded)
@@ -344,24 +359,16 @@ static void DrawCutBar(void)
     return;
   }
 
-  for (Block = 0; Block < CutsNeeded; Block++)
+  Filled    = (CutsDone > CUT_NUM_BLOCKS) ? CUT_NUM_BLOCKS : CutsDone;
+  FillColor = (CutsDone > CutsNeeded) ? RED : GREEN;
+
+  for (Block = 0; Block < Filled; Block++)
   {
-    Color_t Color;
-    if (Block < CutsDone)
-    {
-      Color = GREEN;
-    }
-    else if (Block == (CutsNeeded - 1u))
-    {
-      Color = BLUE;                       // the goal block
-    }
-    else
-    {
-      continue;                           // not cut yet: stays dark
-    }
     FillPixels(CUT_FIRST_PIXEL + Block * CUT_BLOCK_PITCH, CUT_BLOCK_LEN,
-               Color);
+               FillColor);
   }
+  FillPixels(CUT_FIRST_PIXEL + (CutsNeeded - 1u) * CUT_BLOCK_PITCH,
+             CUT_BLOCK_LEN, BLUE);
 }
 
 static void SetPixel(uint8_t Index, Color_t Color)
@@ -454,8 +461,9 @@ static void ShowStrip(void)
 
 #ifdef NEOPIXEL_TEST_KEYS
 /* Bench test without OvenSM / SlicerSM:
-   n new pizza (8 s target)   m +500 ms cook time   p no pizza
-   u new pizza to cut (3)     i one more cut        o cut done */
+   n new pizza (8 s target)   m +500 ms cook time (red past blue)
+   p no pizza
+   u new pizza to cut (3)     i one more cut (red past blue)   o cut done */
 static void HandleTestKey(char Key)
 {
   static uint16_t TestCookMs = 0;
@@ -467,8 +475,14 @@ static void HandleTestKey(char Key)
   {
     case 'n': E.EventType = NEW_PIZZA; E.EventParam = 8000; TestCookMs = 0;
               break;
-    case 'm': TestCookMs += 500;
-              E.EventType  = (TestCookMs >= 12000u) ? COOK_TICK_BURNT
+    case 'm': if (!CookActive)          // no pizza yet (or strip was
+              {                         // cleared): start one first
+                ES_Event_t NewPizza = { NEW_PIZZA, 8000 };
+                HandleGameEvent(NewPizza);
+                TestCookMs = 0;
+              }
+              TestCookMs += 500;
+              E.EventType  = (TestCookMs >= 12000u) ? COOK_TICK_BURNT // as OvenSM
                                                     : COOK_TICK;
               E.EventParam = TestCookMs;
               break;
@@ -478,7 +492,8 @@ static void HandleTestKey(char Key)
     case 'i': TestCuts++;
               E.EventType = (1u == TestCuts) ? ONE_CUT :
                             (2u == TestCuts) ? TWO_CUT :
-                            (3u == TestCuts) ? THREE_CUT : FOUR_CUT;
+                            (3u == TestCuts) ? THREE_CUT :
+                            (4u == TestCuts) ? FOUR_CUT : CUT_COMPLETE;
               break;
     case 'o': E.EventType = PIZZA_CUT_DONE;             break;
     default:  return;
