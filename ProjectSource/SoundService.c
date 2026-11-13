@@ -32,7 +32,8 @@
 
 /*----------------------------- Module Defines ----------------------------*/
 // Use keypress to simulate events received, for debugging
-#define SOUND_TEST_KEYS
+// #define SOUND_TEST_KEYS
+// #define SOUND_DEBUG
 
 
 #define PBCLK_HZ          20000000UL   /* check your framework's PBCLK! */
@@ -106,7 +107,9 @@ ES_Event_t RunSoundService(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == ES_INIT)
             {
+                #ifdef SOUND_DEBUG
                 DB_printf("SoundService: state InitPState -> SpeakerIdle\r\n");
+                #endif
                 CurrentState = SpeakerIdle; 
 
             }
@@ -115,6 +118,7 @@ ES_Event_t RunSoundService(ES_Event_t ThisEvent)
 
         case SpeakerIdle:
         {
+            #ifdef SOUND_TEST_KEYS
             if (ThisEvent.EventType == ES_NEW_KEY)
             {
                 char key = (char)ThisEvent.EventParam;
@@ -126,17 +130,20 @@ ES_Event_t RunSoundService(ES_Event_t ThisEvent)
                         CurrentState = SpeakerBusy;
                     }
             }
+            #endif  // SOUND_TEST_KEYS
         }
         // Handle events for this state
         break;
 
         case SpeakerBusy:
         {
+            #ifdef SOUND_DEBUG
             if (ThisEvent.EventType == SOUND_COMPLETE)
             {
                 DB_printf("Sound: done\r\n");
                 CurrentState = SpeakerIdle;
             }
+            #endif
         }
         break;
 

@@ -35,6 +35,7 @@
 // Lets you drive every screen from the keyboard while GameManagerSM isn't
 // written yet. Comment out once GameManagerSM sends the real events.
 // #define GDS_TEST_KEYS
+// #define GDS_DEBUG
 
 #define NUM_COLS          32
 #define NUM_ROWS          8
@@ -181,7 +182,9 @@ ES_Event_t RunGameDisplayService(ES_Event_t ThisEvent)
       if (ThisEvent.EventType == COUNTDOWN)
       {
         char Buf[6];
+        #ifdef GDS_DEBUG
         DB_printf("GDS [Countdown]: showing %u\r\n", ThisEvent.EventParam);
+        #endif
         if (ThisEvent.EventParam == 0)
         {
           ShowMessage(GO_MSG);
@@ -200,7 +203,9 @@ ES_Event_t RunGameDisplayService(ES_Event_t ThisEvent)
       if ((ThisEvent.EventType == UPDATE_TIME) ||
           (ThisEvent.EventType == UPDATE_SCORE))
       {
+        #ifdef GDS_DEBUG
         DB_printf("GDS [PlayGame]: time=%u score=%u\r\n", TimeLeft, Score);
+        #endif
         DrawPlayScreen();   // values were stored above
       }
     }
@@ -253,8 +258,10 @@ static void EnterScreen(GameDisplayServiceState_t NewState)
   char Buf[MSG_LEN];
   uint8_t Len = 0;
 
+  #ifdef GDS_DEBUG
   DB_printf("GDS: state %s -> %s\r\n", StateName(CurrentState),
             StateName(NewState));
+  #endif
   CurrentState = NewState;
 
   // Leaving whatever we were on: stop any scrolling

@@ -41,9 +41,19 @@
 #include "EventCheckers.h"
 #include "PIC32_AD_Lib.h"   // AS5600 analog angle (ADC set up in InitSlicerSM)
 #include <xc.h>             // PORT / TRIS / CNPU for the buttons
+#include <stdint.h>
 #include "dbprintf.h"
 
 /*----------------------------- Module Defines ----------------------------*/
+
+// Prints every press/release to the terminal. Comment out once they work.
+// #define BTN_DEBUG
+
+// Prints every beam change to the terminal. Comment out once it works.
+// #define IR_DEBUG
+
+
+
 #define PAN_ANGLE_DEADBAND  6       // ADC counts (~2 deg) before it counts as a move
 #define ADC_FULL_TURN       1024    // 10-bit ADC = 360 deg
 
@@ -52,8 +62,13 @@
 #define CUT_BTN_PIN         PORTBbits.RB9   // pin 18 -> KnifeSM
 #define BTN_PRESSED         0
 #define BTN_DEBOUNCE_MS     20      // level must be stable this long to count
-// Prints every press/release to the terminal. Comment out once they work.
-#define BTN_DEBUG
+
+
+#define IR_BEAM_PIN         PORTAbits.RA1   // pin 3 -> CookSM
+#define IR_PRESENT_LEVEL    1               // pin reads 1 when beam is seen
+#define IR_DEBOUNCE_COUNT   3       // consecutive matching samples required
+
+
 
 /*---------------------------- Module Types -------------------------------*/
 // Debounce state for one button (see DebouncedPress)
@@ -66,8 +81,28 @@ typedef struct
   uint16_t    RawChangeTime;// when the raw level last changed (ms)
 } Button_t;
 
-/*---------------------------- Module Functions ---------------------------*/
+
+typedef enum 
+  { BEAM_PRESENT, BEAM_BROKEN } 
+BeamState_t;
+
+/*---------------------------- Module Variables ---------------------------*/
+
+static BeamState_t LastBeamState = BEAM_PRESENT;  // debounced, shared w/ query
+static bool        IRBeamReady   = false;         // true once seeded
+
+/*----------------------- Module Function Prototypes ----------------------*/
+bool Check4Keystroke(void);
+bool Check4SoundComplete(void);
+bool Check4PanAngle(void);      // AS5600 analog OUT on RB12/AN12 -> SlicerSM
+bool Check4StartButton(void);   // start button on RA4 -> GameManagerSM
+bool Check4CutButton(void);     // cut button on RB9 -> KnifeSM
 static bool DebouncedPress(Button_t *pBtn, uint8_t RawLevel);
+bool Check4IRBeam(void);        // IR beam on RA1 -> OvenSM
+
+
+
+/*---------------------------- Module Functions ---------------------------*/
 
 // This is the event checking function sample. It is not intended to be
 // included in the module. It is only here as a sample to guide you in writing
@@ -149,18 +184,6 @@ bool Check4Keystroke(void)
 }
 
 
-
-/*----------------------------- Filter Settings ---------------------------*/
-// Each pass moves the filtered value 1/(2^PAN_FILTER_SHIFT) of the way toward
-// the new reading. 2 -> 1/4 weight. Raise to 3 or 4 for more smoothing
-// (at the cost of a little more lag).
-#define PAN_FILTER_SLOW   4    // still: heavy smoothing (1/16 weight)
-#define PAN_FILTER_FAST   1    // moving: light smoothing (1/2 weight)
-#define PAN_FAST_THRESH   12   // counts; jumps bigger than this are real motion
-#define PAN_FIX_SHIFT     6
- 
-#define PAN_FULL_FIX      ((int32_t)ADC_FULL_TURN << PAN_FIX_SHIFT)
-
 /****************************************************************************
  Function
    Check4PanAngle
@@ -178,6 +201,22 @@ bool Check4Keystroke(void)
    turns still produce events. Requires ADC_ConfigAutoScan(BIT12HI), done in
    InitSlicerSM.
 ****************************************************************************/
+
+/*----------------------------- Filter Settings ---------------------------*/
+// Each pass moves the filtered value 1/(2^PAN_FILTER_SHIFT) of the way toward
+// the new reading. 2 -> 1/4 weight. Raise to 3 or 4 for more smoothing
+// (at the cost of a little more lag).
+#define PAN_FILTER_SLOW   4    // still: heavy smoothing (1/16 weight)
+#define PAN_FILTER_FAST   1    // moving: light smoothing (1/2 weight)
+#define PAN_FAST_THRESH   12   // counts; jumps bigger than this are real motion
+#define PAN_FIX_SHIFT     6
+ 
+#define PAN_FULL_FIX      ((int32_t)ADC_FULL_TURN << PAN_FIX_SHIFT)
+
+
+/*------------------------------ Function -------------------------------*/
+
+
 bool Check4PanAngle(void)
 {
   static bool     FirstRead = true;
@@ -364,7 +403,9 @@ static bool DebouncedPress(Button_t *pBtn, uint8_t RawLevel)
    Check4SoundComplete
  Returns
    bool: true if sound is complete
-/****************************************************************************/
+ Description
+   Checks if the sound has completed.
+****************************************************************************/
 
 
 bool Check4SoundComplete(void)
@@ -385,4 +426,106 @@ bool Check4SoundComplete(void)
         LastAct = CurrentAct;
     }
     return ReturnVal;
+}
+
+
+/****************************************************************************
+ Function
+   CheckIRBeam
+ Parameters
+   None
+ Returns
+   bool: true if a debounced beam transition was detected and posted
+ Description
+   Reads the IR receiver OUT on RA1. The receiver is open-collector with
+   the internal pull-up:
+     HIGH = beam present
+     LOW  = beam broken
+   On a debounced transition, posts to CookService:
+     COOK_PAN_IN  : beam present -> beam broken  (pan inserted)
+     COOK_PAN_OUT : beam broken  -> beam present (pan removed)
+ Notes
+   A new state only counts after IR_DEBOUNCE_COUNT consecutive matching
+   samples, which filters chatter as the pan edge passes through the beam.
+   Requires InitIRBeamChecker to have been called first.
+****************************************************************************/
+
+bool Check4IRBeam(void)
+{
+  static uint8_t     SetupStep = 0;     // 0 = config pin, 1 = seed, 2 = run
+  static uint8_t     DebounceCount = 0;
+  BeamState_t        CurrentState;
+
+  if (SetupStep == 0)
+  {
+    ANSELAbits.ANSA1 = 0;               // digital
+    TRISAbits.TRISA1 = 1;               // input
+    CNPUAbits.CNPUA1 = 1;               // internal pull-up
+    SetupStep = 1;
+    return false;
+  }
+
+  CurrentState = (IR_BEAM_PIN == IR_PRESENT_LEVEL) ? BEAM_PRESENT
+                                                   : BEAM_BROKEN;
+
+  if (SetupStep == 1)                   // pull-up has settled; record start
+  {
+    LastBeamState = CurrentState;
+    IRBeamReady   = true;         
+    SetupStep = 2;
+    #ifdef IR_DEBUG
+        DB_printf("IRBeam: init, %s\r\n",
+                  (CurrentState == BEAM_BROKEN) ? "BROKEN (pan in)" : "NOT BROKEN (pan out)");
+    #endif
+    return false;
+  }
+
+  if (CurrentState == LastBeamState)
+  {
+    DebounceCount = 0;                  // no change, or a glitch ended
+    return false;
+  }
+
+  if (++DebounceCount < IR_DEBOUNCE_COUNT)
+  {
+    return false;                       // not stable long enough yet
+  }
+
+  ES_Event_t ThisEvent;
+  ThisEvent.EventType  = (CurrentState == BEAM_BROKEN) ? COOK_PAN_IN
+                                                       : COOK_PAN_OUT;
+  ThisEvent.EventParam = 0;
+  PostToOvenSM(ThisEvent);
+#ifdef IR_DEBUG
+  DB_printf("IRBeam: %s\r\n", (CurrentState == BEAM_BROKEN)
+            ? "BROKEN -> COOK_PAN_IN" : "present -> COOK_PAN_OUT");
+#endif
+
+  LastBeamState = CurrentState;
+  DebounceCount = 0;
+  return true;
+}
+
+/****************************************************************************
+ Function
+   IsIRBeamBroken
+ Parameters
+   None
+ Returns
+   bool: true if the debounced IR beam is broken (pan in oven)
+ Description
+   Query for other modules. Returns the same debounced state Check4IRBeam
+   uses to post COOK_PAN_IN / COOK_PAN_OUT, so a module that sees "broken"
+   here is guaranteed to get COOK_PAN_OUT when the beam comes back.
+ Notes
+   Before Check4IRBeam has seeded its state (first two calls after reset),
+   falls back to a raw pin read.
+****************************************************************************/
+bool IsIRBeamBroken(void)
+{
+  if (!IRBeamReady)
+  {
+    return (IR_BEAM_PIN != IR_PRESENT_LEVEL);
+  }
+  return (LastBeamState == BEAM_BROKEN);
 }

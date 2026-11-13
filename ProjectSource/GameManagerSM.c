@@ -350,8 +350,10 @@ static void AddToTotalScore(uint16_t Points)
  
     if (NewScore > MAX_SCORE)
     {
+        #ifdef GM_DEBUG
         DB_printf("GameManagerSM: score %u + %u exceeds max %u\r\n",
                   TotalScore, Points, MAX_SCORE);
+        #endif
         NewScore = MAX_SCORE;
     }
     TotalScore = (uint16_t)NewScore;
@@ -364,8 +366,10 @@ static void AddToTotalScore(uint16_t Points)
  /* Idle screen. Reset the score and tell every service to reset its
    hardware (knife up, treat servo reset, LEDs and strip off). */
 static void EnterWelcome(void)
-{
+{   
+    #ifdef GM_DEBUG
     DB_printf("GameManagerSM: -> Welcome\r\n");
+    #endif
     CurrentState = Welcome;
  
     ES_Timer_StopTimer(INACTIVITY_TIMER);
