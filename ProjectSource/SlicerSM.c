@@ -36,8 +36,11 @@
 
 
 /*----------------------------- Module Defines ----------------------------*/
-// Prints every CUT_PAN_MOVED angle to the terminal. Comment out once the
-// AS5600 is confirmed working.
+// Use keypress to simulate events received, for debugging
+#define SLICER_TEST_KEYS
+#define SLICER_DEBUG
+
+// Prints every CUT_PAN_MOVED angle to the terminal
 // #define PAN_ANGLE_DEBUG
 
 #ifdef PAN_ANGLE_DEBUG
@@ -105,6 +108,14 @@ bool InitSlicerSM(uint8_t Priority)
     
     CurrentState = SlicerInitPState;
 
+    #ifdef SLICER_TEST_KEYS
+    DB_printf("SlicerSM: Keypress to simulate events received, for debugging\r\n");
+    DB_printf("c for GAME_START \r\n");
+    DB_printf("v for GAME_OVER \r\n");
+    DB_printf("n for NEW_PIZZA_COOKED \r\n");
+    DB_printf("h for CUT_COMPLETE \r\n");
+    #endif 
+
     ThisEvent.EventType = ES_INIT;
 
     if (ES_PostToService(MyPriority, ThisEvent) == true)
@@ -146,9 +157,39 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
         }
     #endif
 
+    #ifdef SLICER_TEST_KEYS
+    ES_Event_t NewEventToPost;
+    if (ThisEvent.EventType == ES_NEW_KEY)
+    {   
+        DB_printf("ES_NEW_KEY received with -> %c <- in SlicerSM\r\n",
+            (char)ThisEvent.EventParam);   
+
+        NewEventToPost.EventType  = ES_NO_EVENT;   // stays this if key unused
+
+        switch (ThisEvent.EventParam)
+        {           
+            case 'c': NewEventToPost.EventType = GAME_START;   break;
+            case 'v': NewEventToPost.EventType = GAME_OVER;    break;
+            case 'n': NewEventToPost.EventType = NEW_PIZZA_COOKED; break;
+            case 'h': NewEventToPost.EventType = CUT_COMPLETE; break;
+            default:                                           break;
+        }
+
+        if (NewEventToPost.EventType != ES_NO_EVENT)
+        {
+            PostToSlicerSM(NewEventToPost);
+        }
+        return ReturnEvent;
+    }
+    #endif  // SLICER_SM_TEST_KEYS
+
+
     /*---------------- Top-level transitions (from all states) -----------------*/
     if (ThisEvent.EventType == GAME_OVER)       // from GameManagerSM
     {
+        #ifdef SLICER_DEBUG 
+        DB_printf("SlicerSM: GAME_OVER\r\n");
+        #endif
         ES_Timer_StopTimer(FINAL_CUT_HOLD_TIMER);
         CurrentState = SlicerIdle;
         return ReturnEvent;
@@ -157,6 +198,9 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
     if (ThisEvent.EventType == NEW_PIZZA_COOKED)
     {
         CookedNotCutCount++;
+        #ifdef SLICER_DEBUG
+        DB_printf("SlicerSM: NEW_PIZZA_COOKED, CookedNotCutCount = %u\r\n", CookedNotCutCount);
+        #endif
         // fall through so SlicerIdle can also react to it
     }
 
@@ -167,6 +211,9 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == ES_INIT)
             {
+                #ifdef SLICER_DEBUG
+                DB_printf("SlicerSM: state SlicerInitPState -> SlicerIdle\r\n");
+                #endif
                 CurrentState = SlicerIdle; 
             }
         }
@@ -178,6 +225,9 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
             {
                 case GAME_START:
                 {
+                    #ifdef SLICER_DEBUG 
+                    DB_printf("SlicerSM: GAME_START, state SlicerIdle -> SlicerPrepare\r\n");
+                    #endif
                     CookedNotCutCount = 0;
                     srand(ES_Timer_GetTime());  // vary TargetCuts per game
                     CutBagIndex = NUM_CUT_OPTIONS;  
@@ -186,6 +236,9 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
  
                 case NEW_PIZZA_COOKED:          // from OvenSM
                 {
+                    #ifdef SLICER_DEBUG
+                    DB_printf("SlicerSM: NEW_PIZZA_COOKED, state SlicerIdle -> SlicerPrepare\r\n");
+                    #endif
                     PostEvent(PostToSlicerSM, NEW_PIZZA_TO_CUT, 0);
                     CurrentState = SlicerPrepare;
                 }
@@ -200,7 +253,10 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
         case SlicerPrepare:
         {
              if (ThisEvent.EventType == NEW_PIZZA_TO_CUT)
-            {
+            {   
+                #ifdef SLICER_DEBUG
+                DB_printf("SlicerSM: NEW_PIZZA_TO_CUT, state SlicerPrepare -> NoCut\r\n");
+                #endif
                 PrepareToCutNewPizza();
                 PostSlicerReady();
                 CurrentState = NoCut;
@@ -212,6 +268,9 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
         {
              if (ThisEvent.EventType == CUT_COMPLETE)
             {
+                #ifdef SLICER_DEBUG
+                DB_printf("SlicerSM: CUT_COMPLETE, state NoCut -> OneCut\r\n");
+                #endif
                 SaveCutAngle();
                 PostEvent(PostToNeoPixelStripService, ONE_CUT, 0);
                 CurrentState = OneCut;
@@ -226,12 +285,18 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
             {
                 SaveCutAngle();
                 if (TargetCuts == 2)
-                {
+                { 
+                    #ifdef SLICER_DEBUG
+                    DB_printf("SlicerSM: CUT_COMPLETE, state OneCut -> FinalCut\r\n");
+                    #endif
                     MakeFinalCut(TWO_CUT);
                     CurrentState = FinalCut;
                 }
                 else // TargetCuts == 3 or 4
                 {
+                    #ifdef SLICER_DEBUG
+                    DB_printf("SlicerSM: CUT_COMPLETE, state OneCut -> TwoCut\r\n");
+                    #endif
                     PostEvent(PostToNeoPixelStripService, TWO_CUT, 0);
                     CurrentState = TwoCut;
                 }
@@ -246,11 +311,17 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
                 SaveCutAngle();
                 if (TargetCuts == 3)
                 {
+                    #ifdef SLICER_DEBUG
+                    DB_printf("SlicerSM: CUT_COMPLETE, state TwoCut -> FinalCut\r\n");
+                    #endif
                     MakeFinalCut(THREE_CUT);
                     CurrentState = FinalCut;
                 }
                 else // TargetCuts == 4
                 {
+                    #ifdef SLICER_DEBUG
+                    DB_printf("SlicerSM: CUT_COMPLETE, state TwoCut -> ThreeCut\r\n");
+                    #endif
                     PostEvent(PostToNeoPixelStripService, THREE_CUT, 0);
                     CurrentState = ThreeCut;
                 }
@@ -263,6 +334,9 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
             if (ThisEvent.EventType == CUT_COMPLETE)
             {
                 SaveCutAngle();
+                #ifdef SLICER_DEBUG
+                DB_printf("SlicerSM: CUT_COMPLETE, state ThreeCut -> FinalCut\r\n");
+                #endif
                 MakeFinalCut(FOUR_CUT);
                 CurrentState = FinalCut;
             }
@@ -279,11 +353,17 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
  
                 if (CookedNotCutCount > 0)    // Cooked pizzas waiting to be cut, go straight to next pizza
                 {
+                    #ifdef SLICER_DEBUG
+                    DB_printf("SlicerSM: FINAL_CUT_HOLD_TIMER, state FinalCut -> SlicerPrepare\r\n");
+                    #endif
                     PostEvent(PostToSlicerSM, NEW_PIZZA_TO_CUT, 0);
                     CurrentState = SlicerPrepare;
                 }
                 else
                 {
+                    #ifdef SLICER_DEBUG
+                    DB_printf("SlicerSM: FINAL_CUT_HOLD_TIMER, state FinalCut -> SlicerIdle\r\n");
+                    #endif
                     CurrentState = SlicerIdle;
                 }
             }
@@ -335,6 +415,9 @@ static void PrepareToCutNewPizza(void)
     {
         CookedNotCutCount--;
     }
+    #ifdef SLICER_DEBUG
+    DB_printf("CookedNotCutCount = %u\r\n", CookedNotCutCount);
+    #endif
 }
 
 
@@ -414,6 +497,10 @@ static void MakeFinalCut(ES_EventType_t CutCountEvent)
     PostEvent(PostToCutSingleLEDService,  FINAL_CUT_MADE, 0); // blink LED
  
     CutScore = CalculateCutScore();
+    #ifdef SLICER_DEBUG
+    DB_printf("SlicerSM: Posting CutScore = %u to GameManagerSM\r\n", CutScore);
+    #endif
+
 #ifdef PAN_ANGLE_DEBUG
     DB_printf("slc score %u\r\n", CutScore);
 #endif
