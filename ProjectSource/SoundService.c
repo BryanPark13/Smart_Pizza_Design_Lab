@@ -121,8 +121,8 @@ ES_Event_t RunSoundService(ES_Event_t ThisEvent)
  
                 if (key == 'p')
                     {
-                        DB_printf("SoundService: play #0\r\n");
-                        SendSoundCmd("#0\n");
+                        DB_printf("SoundService: play #1\r\n");
+                        SendSoundCmd("#1\n");
                         CurrentState = SpeakerBusy;
                     }
             }
@@ -176,11 +176,23 @@ static void InitSoundHardware(void)
     U2BRG  = (PBCLK_HZ / (16UL * SOUND_BAUD)) - 1;
     U2STAbits.UTXEN = 1;
     U2MODEbits.ON   = 1;
+
+    static bool VolumeSet = false;
+
+    if (!VolumeSet)
+    {
+        for (int i = 0; i < 15; i++)
+        {
+            SendSoundCmd("+\n");
+        }
+        VolumeSet = true;
+    }
 }
 
 /* Short commands fit in the 8-byte TX FIFO, so this barely blocks */
 static void SendSoundCmd(const char *cmd)
 {
+    
    while (*cmd)
     {
         while (U2STAbits.UTXBF) { }
