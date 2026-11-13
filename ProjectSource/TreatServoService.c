@@ -3,10 +3,10 @@
    TreatServoService.c
 
  Description
-   Drives the treat-dispenser servo (MG90S) on RA2 / pin 9.
+   Drives the treat-dispenser servo (MG90S) on RB5 / pin 14.
    On DISPENSE_TREAT: swing +150 deg, wait, swing -150 deg back home.
 
-   Hardware: RA2 -> OC4 (PPS), OC4 time base = Timer2 (PWM_PIC32 default)
+   Hardware: RB5 -> OC2 (PPS), OC2 time base = Timer2 (PWM_PIC32 default)
    Timer2/3 run at PBCLK/8 = 2.5 MHz -> 0.4 us per tick, 20 ms period.
 
  Notes
@@ -29,10 +29,10 @@
 
 /*----------------------------- Module Defines ----------------------------*/
 // Uncomment to dispense on key 't' from the terminal (bench testing)
-// #define TREAT_SERVO_TEST_KEYS
+#define TREAT_SERVO_TEST_KEYS
 
-#define SERVO_CHANNEL     4           // OC4 is the only option for RA2 here
-#define SERVO_PIN         PWM_RPA2    // pin 9
+#define SERVO_CHANNEL     2           // OC2 (legal OC2 pins: RA1 RB1 RB5 RB8 RB11)
+#define SERVO_PIN         PWM_RPB5    // pin 14
 
 #define TICKS_PER_US_X2   5           // 0.4 us/tick -> ticks = us * 5 / 2
 
@@ -66,7 +66,7 @@ bool InitTreatServoService(uint8_t Priority)
 
   MyPriority = Priority;
 
-  // PWM hardware: Timer2/3 at 50 Hz, OC1..OC4 in PWM mode, OC4 -> RA2
+  // PWM hardware: Timer2/3 at 50 Hz, OC1..OC2 in PWM mode, OC2 -> RB5
   PWMSetup_BasicConfig(SERVO_CHANNEL);
   PWMSetup_AssignChannelToTimer(SERVO_CHANNEL, _Timer2_);
   PWMSetup_MapChannelToOutputPin(SERVO_CHANNEL, SERVO_PIN);
