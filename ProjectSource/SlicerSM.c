@@ -41,10 +41,10 @@
 #define SLICER_DEBUG
 
 // Prints every CUT_PAN_MOVED angle to the terminal
-// #define PAN_ANGLE_DEBUG
+#define PAN_ANGLE_DEBUG
 
 #ifdef PAN_ANGLE_DEBUG
-#define PAN_DEBUG_PERIOD_MS 100
+#define PAN_DEBUG_PERIOD_MS 1000
 #define PAN_ANGLE_AN_MASK  BIT12HI   
 #endif
 
@@ -148,12 +148,18 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
     #ifdef PAN_ANGLE_DEBUG
 
         // Get pan angle from CUT_PAN_MOVED event
-        else if (ThisEvent.EventType == CUT_PAN_MOVED)
+        if (ThisEvent.EventType == CUT_PAN_MOVED)
         {
             // counts 0..1023 -> tenths of a degree 0..3596
-            uint16_t Tenths = CountsToTenths(ThisEvent.EventParam);
-            DB_printf("slc %u.%u deg\r\n",
-                    Tenths / 10, Tenths % 10);
+            static uint16_t LastPrintTime = 0;
+            uint16_t Now = ES_Timer_GetTime();
+            if ((uint16_t)(Now - LastPrintTime) >= PAN_DEBUG_PERIOD_MS)
+            {
+                uint16_t Tenths = CountsToTenths(ThisEvent.EventParam);
+                DB_printf("slc %u.%u deg\r\n",
+                        Tenths / 10, Tenths % 10);
+                LastPrintTime = Now;
+            }
         }
     #endif
 
