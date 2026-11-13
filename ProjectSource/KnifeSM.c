@@ -30,9 +30,8 @@
 /*----------------------------- Module Defines ----------------------------*/
 
 //Use keypress to simulate events received, for debugging
-#define KNIFE_TEST_KEYS
-#define KNIFE_DEBUG
-
+// #define KNIFE_TEST_KEYS
+// #define KNIFE_DEBUG
 
 
 // ---- Servo calibration: pulse widths at the ends of its travel
