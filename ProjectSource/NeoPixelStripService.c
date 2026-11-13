@@ -65,7 +65,7 @@
 
 /*----------------------------- Module Defines ----------------------------*/
 // Uncomment for bench testing from the terminal (see HandleTestKey)
-#define NEOPIXEL_TEST_KEYS
+// #define NEOPIXEL_TEST_KEYS
 
 #define NUM_PIXELS            90u
 #define BYTES_PER_PIXEL       3u
