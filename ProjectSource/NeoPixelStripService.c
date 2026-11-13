@@ -19,13 +19,14 @@
      The bar spans MAX_COOK_DISPLAY_MS, so one pixel = 1/3 s.
 
    Pixels 45..89  CUT bar (from SlicerSM)
-     NEW_PIZZA_TO_CUT(N)   -> clear, block N lit BLUE (N = cuts needed)
+     SLICER_READY(N)       -> clear, block N lit BLUE (N = TargetCuts, 2..4)
      ONE_CUT..FOUR_CUT     -> k cuts done: blocks 1..k GREEN, creeping
                               toward the blue block
-     CUT_COMPLETE          -> one more cut (use for cuts past FOUR_CUT)
-     more cuts than N      -> the fill turns RED and keeps growing red;
-                              the blue goal block stays blue
-     PIZZA_CUT_DONE        -> cut bar off
+     more cuts than N      -> the fill turns RED; the blue block stays blue
+                              (SlicerSM ends the pizza at N cuts, so this
+                              only shows up with the test keys)
+     PIZZA_CUT_DONE        -> cut bar off (SlicerSM sends it 3 s after the
+                              final cut)
      The bar is split into CUT_NUM_BLOCKS blocks with a 1-pixel gap.
 
    WELCOME / GAME_OVER clear the whole strip.
@@ -87,9 +88,9 @@
 // Cut bar
 #define CUT_FIRST_PIXEL       45u
 #define CUT_NUM_PIXELS        45u
-#define CUT_NUM_BLOCKS        7u     // room for N cuts plus over-cuts
-#define CUT_BLOCK_PITCH       (CUT_NUM_PIXELS / CUT_NUM_BLOCKS)   // 6
-#define CUT_BLOCK_LEN         (CUT_BLOCK_PITCH - 1u)              // 5 lit, 1 gap
+#define CUT_NUM_BLOCKS        4u     // SlicerSM MAX_CUTS (ONE..FOUR_CUT)
+#define CUT_BLOCK_PITCH       (CUT_NUM_PIXELS / CUT_NUM_BLOCKS)   // 11
+#define CUT_BLOCK_LEN         (CUT_BLOCK_PITCH - 1u)              // 10 lit, 1 gap
 
 // Brightness: 0..255 per channel. Keep low: 180 LEDs at full white would
 // pull ~10 A. These levels are bright enough indoors.
@@ -272,7 +273,7 @@ static bool HandleGameEvent(ES_Event_t ThisEvent)
       DrawCookBar();
       break;
 
-    case NEW_PIZZA_TO_CUT:                // param = number of cuts needed
+    case SLICER_READY:                    // param = TargetCuts from SlicerSM
       CutsNeeded = (uint8_t)ThisEvent.EventParam;
       if (CutsNeeded > CUT_NUM_BLOCKS)
       {
@@ -286,14 +287,6 @@ static bool HandleGameEvent(ES_Event_t ThisEvent)
     case TWO_CUT:   CutsDone = 2; DrawCutBar(); break;
     case THREE_CUT: CutsDone = 3; DrawCutBar(); break;
     case FOUR_CUT:  CutsDone = 4; DrawCutBar(); break;
-
-    case CUT_COMPLETE:                    // one more cut, any count
-      if (CutsDone < 255u)
-      {
-        CutsDone++;
-      }
-      DrawCutBar();
-      break;
 
     case PIZZA_CUT_DONE:
       CutsNeeded = 0;
@@ -463,7 +456,7 @@ static void ShowStrip(void)
 /* Bench test without OvenSM / SlicerSM:
    n new pizza (8 s target)   m +500 ms cook time (red past blue)
    p no pizza
-   u new pizza to cut (3)     i one more cut (red past blue)   o cut done */
+   u slicer ready, 3 cuts     i one more cut (4th is red)   o cut done */
 static void HandleTestKey(char Key)
 {
   static uint16_t TestCookMs = 0;
@@ -487,13 +480,13 @@ static void HandleTestKey(char Key)
               E.EventParam = TestCookMs;
               break;
     case 'p': E.EventType = NO_PIZZA;                   break;
-    case 'u': E.EventType = NEW_PIZZA_TO_CUT; E.EventParam = 3; TestCuts = 0;
+    case 'u': E.EventType = SLICER_READY; E.EventParam = 3; TestCuts = 0;
               break;
     case 'i': TestCuts++;
               E.EventType = (1u == TestCuts) ? ONE_CUT :
                             (2u == TestCuts) ? TWO_CUT :
                             (3u == TestCuts) ? THREE_CUT :
-                            (4u == TestCuts) ? FOUR_CUT : CUT_COMPLETE;
+                            FOUR_CUT;
               break;
     case 'o': E.EventType = PIZZA_CUT_DONE;             break;
     default:  return;
