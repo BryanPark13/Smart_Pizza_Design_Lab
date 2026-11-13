@@ -17,14 +17,22 @@
 ****************************************************************************/
 
 /*----------------------------- Include Files -----------------------------*/
+#include <xc.h>
+#include <stdlib.h>
+
 #include "ES_Configure.h"
 #include "ES_Framework.h"
 #include "SlicerSM.h"
-#include <xc.h>
+
 #include "PIC32_AD_Lib.h"
 #include "bitdefs.h"
 #include "dbprintf.h"
 
+#include "EventCheckers.h"
+#include "NeoPixelStripService.h"
+#include "CutSingleLEDService.h"
+#include "KnifeSM.h"
+#include "GameManagerSM.h"
 
 
 /*----------------------------- Module Defines ----------------------------*/
@@ -34,17 +42,38 @@
 
 #ifdef PAN_ANGLE_DEBUG
 #define PAN_DEBUG_PERIOD_MS 100
+#define PAN_ANGLE_AN_MASK  BIT12HI   
 #endif
 
+#define MIN_CUTS            2
+#define MAX_CUTS            4
+#define NUM_CUT_OPTIONS     (MAX_CUTS - MIN_CUTS + 1)   
+#define FINAL_CUT_HOLD_MS   3000      // FinalCutHoldTimer = 3 s
+ 
+#define ADC_FULL_SCALE      1024u     // 10-bit ADC
+#define FULL_TURN_TENTHS    3600u
+#define HALF_TURN_TENTHS    1800u     // a cut line repeats every 180 deg
+ 
+#define MAX_CUT_SCORE       750u      // 8 x (500 cook + 750 cut) = 10000 theoretical max
+ 
+#define GAP_TOLERANCE_TENTHS 60u      // account for error in Mag Angle Sensor
 
-
-#define PAN_ANGLE_AN_MASK  BIT12HI    // AS5600 OUT -> RB12 / AN12 (pin 23)
 
 /*---------------------------- Module Functions ---------------------------*/
 /* prototypes for private functions for this machine.They should be functions
-   relevant to the behavior of this state machine
-*/
+   relevant to the behavior of this state machine*/
 
+static void     ClearCutAngles(void);
+static void     PrepareToCutNewPizza(void);
+static void     PostSlicerReady(void);
+static void     RefillCutBag(void);
+static uint8_t  NextTargetCuts(void);
+static void     SaveCutAngle(void);
+static uint16_t CountsToTenths(uint16_t Counts);
+static uint16_t CalculateCutScore(void);
+static void     MakeFinalCut(ES_EventType_t CutCountEvent);
+static void     PostEvent(bool (*PostFunc)(ES_Event_t),
+                          ES_EventType_t Type, uint16_t Param);
 
 
 /*---------------------------- Module Variables ---------------------------*/
@@ -55,6 +84,12 @@ static SlicerSMState_t CurrentState;
 // with the introduction of Gen2, we need a module level Priority var as well
 static uint8_t MyPriority;
 
+static uint8_t  CookedNotCutCount;          // pizzas cooked but not yet cut
+static uint8_t  TargetCuts;                 // 2, 3 or 4 for current pizza
+static uint8_t  CutBag[NUM_CUT_OPTIONS];    // shuffled 2, 3, 4
+static uint8_t  CutBagIndex;                // next entry to hand out
+static uint8_t  NumCuts;                    // cuts made on current pizza
+static uint16_t CutAngleArray[MAX_CUTS];    // tenths of a degree
 
 
 /*------------------------------ Module Code ------------------------------*/
@@ -69,11 +104,6 @@ bool InitSlicerSM(uint8_t Priority)
     MyPriority = Priority;
     
     CurrentState = SlicerInitPState;
-
-    // AS5600 analog OUT on RB12/AN12. Check4PanAngle reads it every pass.
-    ANSELBbits.ANSB12 = 1;           // analog
-    TRISBbits.TRISB12 = 1;           // input
-    ADC_ConfigAutoScan(PAN_ANGLE_AN_MASK);
 
     ThisEvent.EventType = ES_INIT;
 
@@ -104,85 +134,159 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
 
     ReturnEvent.EventType = ES_NO_EVENT; //assume no errors
 
-#ifdef PAN_ANGLE_DEBUG
-    if (ThisEvent.EventType == ES_INIT)
+    #ifdef PAN_ANGLE_DEBUG
+
+        // Get pan angle from CUT_PAN_MOVED event
+        else if (ThisEvent.EventType == CUT_PAN_MOVED)
+        {
+            // counts 0..1023 -> tenths of a degree 0..3596
+            uint16_t Tenths = CountsToTenths(ThisEvent.EventParam);
+            DB_printf("slc %u.%u deg\r\n",
+                    Tenths / 10, Tenths % 10);
+        }
+    #endif
+
+    /*---------------- Top-level transitions (from all states) -----------------*/
+    if (ThisEvent.EventType == GAME_OVER)       // from GameManagerSM
     {
-        ES_Timer_InitTimer(PAN_DEBUG_TIMER, PAN_DEBUG_PERIOD_MS);
+        ES_Timer_StopTimer(FINAL_CUT_HOLD_TIMER);
+        CurrentState = SlicerIdle;
+        return ReturnEvent;
     }
-    // else if ((ThisEvent.EventType == ES_TIMEOUT) &&
-    //          (ThisEvent.EventParam == PAN_DEBUG_TIMER))
-    // {
-    //     uint32_t Result[1];
-    //     ADC_MultiRead(Result);
-    //     uint16_t Counts = (uint16_t)Result[0];
-    //     uint16_t Tenths = (uint16_t)(((uint32_t)Counts * 3600u) / 1024u);
-    //     DB_printf("Pan: %u counts = %u.%u deg\r\n",
-    //               Counts, Tenths / 10, Tenths % 10);
-    //     ES_Timer_InitTimer(PAN_DEBUG_TIMER, PAN_DEBUG_PERIOD_MS);
-    // }
-
-    else if (ThisEvent.EventType == CUT_PAN_MOVED)
+ 
+    if (ThisEvent.EventType == NEW_PIZZA_COOKED)
     {
-        // counts 0..1023 -> tenths of a degree 0..3596
-        uint16_t Tenths = (uint16_t)(((uint32_t)ThisEvent.EventParam * 3600u) / 1024u);
-        DB_printf("slc %u.%u deg\r\n",
-                   Tenths / 10, Tenths % 10);
+        CookedNotCutCount++;
+        // fall through so SlicerIdle can also react to it
     }
-#endif
 
-
+    /*---------------------------- State machine ----------------------------*/
     switch (CurrentState)
     {
         case SlicerInitPState: //Initial Pseudo State
         {
             if (ThisEvent.EventType == ES_INIT)
             {
-                CurrentState = SlicerIdle; // Replace with the actual next state
+                CurrentState = SlicerIdle; 
             }
         }
         break;
 
         case SlicerIdle:
         {
-
+            switch (ThisEvent.EventType)
+            {
+                case GAME_START:
+                {
+                    CookedNotCutCount = 0;
+                    srand(ES_Timer_GetTime());  // vary TargetCuts per game
+                    CutBagIndex = NUM_CUT_OPTIONS;  
+                }
+                break;
+ 
+                case NEW_PIZZA_COOKED:          // from OvenSM
+                {
+                    PostEvent(PostToSlicerSM, NEW_PIZZA_TO_CUT, 0);
+                    CurrentState = SlicerPrepare;
+                }
+                break;
+ 
+                default:
+                    break;
+            }
         }
-        // Handle events for this state
         break;
 
         case SlicerPrepare:
         {
-
+             if (ThisEvent.EventType == NEW_PIZZA_TO_CUT)
+            {
+                PrepareToCutNewPizza();
+                PostSlicerReady();
+                CurrentState = NoCut;
+            }
         }
         break;
 
         case NoCut:
         {
-
+             if (ThisEvent.EventType == CUT_COMPLETE)
+            {
+                SaveCutAngle();
+                PostEvent(PostToNeoPixelStripService, ONE_CUT, 0);
+                CurrentState = OneCut;
+            }
         }
         break;
         
 
         case OneCut:
         {
-
+            if (ThisEvent.EventType == CUT_COMPLETE)
+            {
+                SaveCutAngle();
+                if (TargetCuts == 2)
+                {
+                    MakeFinalCut(TWO_CUT);
+                    CurrentState = FinalCut;
+                }
+                else // TargetCuts == 3 or 4
+                {
+                    PostEvent(PostToNeoPixelStripService, TWO_CUT, 0);
+                    CurrentState = TwoCut;
+                }
+            }
         }
         break;
 
         case TwoCut:
         {
-
+            if (ThisEvent.EventType == CUT_COMPLETE)
+            {
+                SaveCutAngle();
+                if (TargetCuts == 3)
+                {
+                    MakeFinalCut(THREE_CUT);
+                    CurrentState = FinalCut;
+                }
+                else // TargetCuts == 4
+                {
+                    PostEvent(PostToNeoPixelStripService, THREE_CUT, 0);
+                    CurrentState = ThreeCut;
+                }
+            }
         }
         break;
 
         case ThreeCut:
         {
-
+            if (ThisEvent.EventType == CUT_COMPLETE)
+            {
+                SaveCutAngle();
+                MakeFinalCut(FOUR_CUT);
+                CurrentState = FinalCut;
+            }
         }
         break;
 
         case FinalCut:
         {
-
+            if ((ThisEvent.EventType == ES_TIMEOUT) &&
+                (ThisEvent.EventParam == FINAL_CUT_HOLD_TIMER))
+            {
+                PostEvent(PostToCutSingleLEDService,  PIZZA_CUT_DONE, 0); // LED off
+                PostEvent(PostToNeoPixelStripService, PIZZA_CUT_DONE, 0); // LEDs off
+ 
+                if (CookedNotCutCount > 0)    // Cooked pizzas waiting to be cut, go straight to next pizza
+                {
+                    PostEvent(PostToSlicerSM, NEW_PIZZA_TO_CUT, 0);
+                    CurrentState = SlicerPrepare;
+                }
+                else
+                {
+                    CurrentState = SlicerIdle;
+                }
+            }
         }
         break;
 
@@ -206,4 +310,210 @@ SlicerSMState_t QuerySlicerSM(void)
  private functions
  ***************************************************************************/
 
+/* Clear CutAngleArray and NumCuts */
+static void ClearCutAngles(void)
+{
+    uint8_t i;
+    for (i = 0; i < MAX_CUTS; i++)
+    {
+        CutAngleArray[i] = 0;
+    }
+    NumCuts = 0;
+}
 
+/*
+ Start a new pizza: clear the old cut angles, take the next target cut
+ count (2, 3 or 4) from the bag,
+ and take this pizza off the cooked-but-not-cut count.
+*/
+static void PrepareToCutNewPizza(void)
+{
+    ClearCutAngles();
+    TargetCuts = NextTargetCuts();
+ 
+    if (CookedNotCutCount > 0)
+    {
+        CookedNotCutCount--;
+    }
+}
+
+
+/*
+ "Shuffle bag" for TargetCuts: every group of 3 pizzas gets one each of
+ 2, 3 and 4 cuts in random order. The first entry of a new bag is swapped 
+ if it matches the last pizza, so the same count never comes up twice in a row.
+*/
+static void RefillCutBag(void)
+{
+    uint8_t i, j, Temp;
+ 
+    for (i = 0; i < NUM_CUT_OPTIONS; i++)
+    {
+        CutBag[i] = MIN_CUTS + i;
+    }
+ 
+    // Fisher-Yates shuffle
+    for (i = NUM_CUT_OPTIONS - 1; i > 0; i--)
+    {
+        j = (uint8_t)(rand() % (i + 1));
+        Temp = CutBag[i];
+        CutBag[i] = CutBag[j];
+        CutBag[j] = Temp;
+    }
+ 
+    // no back-to-back repeat across bags
+    if (CutBag[0] == TargetCuts)
+    {
+        Temp = CutBag[0];
+        CutBag[0] = CutBag[1];
+        CutBag[1] = Temp;
+    }
+ 
+    CutBagIndex = 0;
+}
+ 
+/* Get the next target cut count from the bag */
+static uint8_t NextTargetCuts(void)
+{
+    if (CutBagIndex >= NUM_CUT_OPTIONS)
+    {
+        RefillCutBag();
+    }
+    return CutBag[CutBagIndex++];
+}
+
+/* Save the current pan angle (from EventCheckers) in CutAngleArray */
+static void SaveCutAngle(void)
+{
+    if (NumCuts < MAX_CUTS)
+    {
+        CutAngleArray[NumCuts] = CountsToTenths(QueryPanAngle());
+        NumCuts++;
+    }
+}
+ 
+/* Convert AS5600 counts 0..1023 -> tenths of a degree 0..3596 */
+static uint16_t CountsToTenths(uint16_t Counts)
+{
+    return (uint16_t)(((uint32_t)Counts * FULL_TURN_TENTHS) / ADC_FULL_SCALE);
+}
+
+
+/*
+ Common actions on the last cut of a pizza:
+   - tell the strip how many cuts were made
+   - blink the cut LED
+   - score the cuts and send FINAL_CUT_MADE + score to GameManagerSM
+   - start the 3 s hold timer
+*/
+static void MakeFinalCut(ES_EventType_t CutCountEvent)
+{
+    uint16_t CutScore;
+ 
+    PostEvent(PostToNeoPixelStripService, CutCountEvent, 0);
+    PostEvent(PostToCutSingleLEDService,  FINAL_CUT_MADE, 0); // blink LED
+ 
+    CutScore = CalculateCutScore();
+#ifdef PAN_ANGLE_DEBUG
+    DB_printf("slc score %u\r\n", CutScore);
+#endif
+    PostEvent(PostToGameManagerSM, FINAL_CUT_MADE, CutScore);
+ 
+    ES_Timer_InitTimer(FINAL_CUT_HOLD_TIMER, FINAL_CUT_HOLD_MS);
+}
+
+
+
+/*
+ Score 0..MAX_CUT_SCORE for how evenly the cuts divide the pizza.
+ 
+ Each cut is a line through the center, so fold angles into 0..180 deg,
+ sort them, and look at the N gaps between neighbouring lines (the last
+ gap wraps around 180). Perfect spacing is 180/N deg per gap.
+ 
+ Each gap's error has GAP_TOLERANCE_TENTHS taken off (floored at 0) to
+ absorb sensor noise. The score drops linearly with the total remaining
+ error; the worst case (all cuts on the same line) scores 0.
+*/
+static uint16_t CalculateCutScore(void)
+{
+    uint16_t Lines[MAX_CUTS];
+    uint16_t Key;
+    uint16_t Ideal;
+    uint16_t Gap;
+    uint16_t GapError;
+    uint32_t TotalError = 0;
+    uint32_t MaxError;
+    uint8_t  i, j;
+ 
+    if (NumCuts < 2)
+    {
+        return 0;
+    }
+ 
+    for (i = 0; i < NumCuts; i++)
+    {
+        Lines[i] = CutAngleArray[i] % HALF_TURN_TENTHS;
+    }
+ 
+    // insertion sort (at most 4 entries)
+    for (i = 1; i < NumCuts; i++)
+    {
+        Key = Lines[i];
+        j = i;
+        while ((j > 0) && (Lines[j - 1] > Key))
+        {
+            Lines[j] = Lines[j - 1];
+            j--;
+        }
+        Lines[j] = Key;
+    }
+ 
+    Ideal = HALF_TURN_TENTHS / NumCuts;
+ 
+    for (i = 0; i < NumCuts; i++)
+    {
+        if (i < (NumCuts - 1))
+        {
+            Gap = Lines[i + 1] - Lines[i];
+        }
+        else
+        {
+            Gap = HALF_TURN_TENTHS - Lines[i] + Lines[0]; // wrap-around gap
+        }
+        GapError = (Gap > Ideal) ? (Gap - Ideal) : (Ideal - Gap);
+        if (GapError > GAP_TOLERANCE_TENTHS)
+        {
+            TotalError += GapError - GAP_TOLERANCE_TENTHS;
+        }
+    }
+ 
+    // worst case error with the tolerance band removed from every gap
+    MaxError = 2u * (HALF_TURN_TENTHS - Ideal) -
+               (uint32_t)NumCuts * GAP_TOLERANCE_TENTHS;
+    if (TotalError >= MaxError)
+    {
+        return 0;
+    }
+    return (uint16_t)(MAX_CUT_SCORE - (TotalError * MAX_CUT_SCORE) / MaxError);
+}
+
+/* Post SLICER_READY event to NeoPixelStripService, 
+   CutSingleLEDService  and KnifeSM */
+static void PostSlicerReady(void)
+{
+    PostEvent(PostToNeoPixelStripService, SLICER_READY, TargetCuts);
+    PostEvent(PostToCutSingleLEDService,  SLICER_READY, 0);
+    PostEvent(PostToKnifeSM,              SLICER_READY, 0);
+}
+
+ 
+/* Build and post event in one line */
+static void PostEvent(bool (*PostFunc)(ES_Event_t),
+                      ES_EventType_t Type, uint16_t Param)
+{
+    ES_Event_t NewEvent;
+    NewEvent.EventType  = Type;
+    NewEvent.EventParam = Param;
+    PostFunc(NewEvent);
+}
