@@ -90,6 +90,7 @@ BeamState_t;
 
 static BeamState_t LastBeamState = BEAM_PRESENT;  // debounced, shared w/ query
 static bool        IRBeamReady   = false;         // true once seeded
+static uint16_t    CurrentPanAngle = 0;   // latest filtered pan angle, in counts
 
 /*----------------------- Module Function Prototypes ----------------------*/
 bool Check4Keystroke(void);
@@ -227,7 +228,19 @@ bool Check4PanAngle(void)
   uint16_t        Filtered;
   int32_t         Diff;
   int16_t         Delta;
- 
+  static bool     AdcConfigured = false;
+
+  // Configure the ADC once for AN12 (RB12). Without this, numChanInSet is 0,
+  // ADC_MultiRead writes nothing, and Result[0] is uninitialized garbage.
+  if (!AdcConfigured)
+  {
+    TRISBbits.TRISB12 = 1;              // input
+    ANSELBbits.ANSB12 = 1;              // analog
+    ADC_ConfigAutoScan(BIT12HI);
+    AdcConfigured = true;
+    return false;                       // let a conversion finish first
+  }
+
   ADC_MultiRead(Result);
   Raw = (uint16_t)Result[0];
  
@@ -257,6 +270,8 @@ bool Check4PanAngle(void)
   Filtered = (uint16_t)((FilteredFix + (1 << (PAN_FIX_SHIFT - 1))) >> PAN_FIX_SHIFT);
   if (Filtered >= ADC_FULL_TURN) { Filtered -= ADC_FULL_TURN; }
  
+  CurrentPanAngle = Filtered;   // for QueryPanAngle(), even if not posted
+
   // Wrap-aware distance from the last posted angle
   Delta = (int16_t)Filtered - (int16_t)LastAngle;
   if (Delta >  ADC_FULL_TURN / 2) { Delta -= ADC_FULL_TURN; }
@@ -269,11 +284,28 @@ bool Check4PanAngle(void)
     ThisEvent.EventType  = CUT_PAN_MOVED;
     ThisEvent.EventParam = Filtered;
     PostToSlicerSM(ThisEvent);
+    PostToKnifeSM(ThisEvent);
+    PostToGameManagerSM(ThisEvent);
     LastAngle = Filtered;
     FirstRead = false;
     return true;
   }
   return false;
+}
+
+/****************************************************************************
+ Function
+   QueryPanAngle
+ Returns
+   uint16_t: the most recent filtered pan angle, in ADC counts (0 to ADC_FULL_TURN-1)
+ Description
+   Returns the value Check4PanAngle() computed on its last pass. Does not
+   touch the ADC, so it is cheap and safe to call from any state machine.
+****************************************************************************/
+
+uint16_t QueryPanAngle(void)
+{
+  return CurrentPanAngle;
 }
 
 /****************************************************************************
