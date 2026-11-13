@@ -363,7 +363,7 @@ typedef enum
 /****************************************************************************/
 // This is the list of event checking functions
 #define EVENT_CHECK_LIST Check4Keystroke, Check4PanAngle, Check4StartButton, \
-                         Check4CutButton, Check4SoundComplete
+                         Check4CutButton, Check4SoundComplete, Check4IRBeam,
 
 /****************************************************************************/
 // These are the definitions for the post functions to be executed when the
