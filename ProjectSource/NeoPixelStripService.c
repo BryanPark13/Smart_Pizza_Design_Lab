@@ -453,10 +453,11 @@ static void ShowStrip(void)
 }
 
 #ifdef NEOPIXEL_TEST_KEYS
-/* Bench test without OvenSM / SlicerSM:
-   n new pizza (8 s target)   m +500 ms cook time (red past blue)
-   p no pizza
-   u slicer ready, 3 cuts     i one more cut (4th is red)   o cut done */
+/* Bench test without OvenSM / SlicerSM. Digits only, so these never clash
+   with the letter test keys in OvenSM / SlicerSM / KnifeSM / GameManagerSM:
+   1 new pizza (8 s target)   2 +500 ms cook time (red past blue)
+   3 no pizza
+   7 slicer ready, 3 cuts     8 one more cut (4th is red)   9 cut done */
 static void HandleTestKey(char Key)
 {
   static uint16_t TestCookMs = 0;
@@ -466,9 +467,9 @@ static void HandleTestKey(char Key)
   E.EventParam = 0;
   switch (Key)
   {
-    case 'n': E.EventType = NEW_PIZZA; E.EventParam = 8000; TestCookMs = 0;
+    case '1': E.EventType = NEW_PIZZA; E.EventParam = 8000; TestCookMs = 0;
               break;
-    case 'm': if (!CookActive)          // no pizza yet (or strip was
+    case '2': if (!CookActive)          // no pizza yet (or strip was
               {                         // cleared): start one first
                 ES_Event_t NewPizza = { NEW_PIZZA, 8000 };
                 HandleGameEvent(NewPizza);
@@ -479,16 +480,16 @@ static void HandleTestKey(char Key)
                                                     : COOK_TICK;
               E.EventParam = TestCookMs;
               break;
-    case 'p': E.EventType = NO_PIZZA;                   break;
-    case 'u': E.EventType = SLICER_READY; E.EventParam = 3; TestCuts = 0;
+    case '3': E.EventType = NO_PIZZA;                   break;
+    case '7': E.EventType = SLICER_READY; E.EventParam = 3; TestCuts = 0;
               break;
-    case 'i': TestCuts++;
+    case '8': TestCuts++;
               E.EventType = (1u == TestCuts) ? ONE_CUT :
                             (2u == TestCuts) ? TWO_CUT :
                             (3u == TestCuts) ? THREE_CUT :
                             FOUR_CUT;
               break;
-    case 'o': E.EventType = PIZZA_CUT_DONE;             break;
+    case '9': E.EventType = PIZZA_CUT_DONE;             break;
     default:  return;
   }
   DB_printf("NeoPixel test key '%c'\r\n", Key);
