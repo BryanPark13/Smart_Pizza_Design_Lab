@@ -20,6 +20,7 @@
 
 // Use keypress to simulate events received, for debugging
 // #define COOK_LED_TEST_KEYS
+// #define COOK_LED_DEBUG
 
 
 #define COOK_LED_TRIS     TRISAbits.TRISA3    /* 0 = output */
@@ -128,8 +129,10 @@ ES_Event_t RunCookSingleLEDService(ES_Event_t ThisEvent)
 
     /* GAME_OVER: from any state, stop everything and go back to CookLED_Off */
     if ((ThisEvent.EventType == GAME_OVER) && (CurrentState != CookLED_InitPState))
-    {
+    {   
+        #ifdef COOK_LED_DEBUG
         DB_printf("CookSingleLEDService: GAME_OVER, state unknown -> CookLED_Off\r\n");
+        #endif
         SetCookLED(false);
         CurrentState = CookLED_Off;
         return ReturnEvent;
@@ -142,7 +145,9 @@ ES_Event_t RunCookSingleLEDService(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == ES_INIT)
             {
+                #ifdef COOK_LED_DEBUG
                 DB_printf("CookSingleLEDService: state CookLED_InitPState -> CookLED_Off\r\n");
+                #endif
                 CurrentState = CookLED_Off; // Replace with the actual next state
             }
         }
@@ -151,8 +156,10 @@ ES_Event_t RunCookSingleLEDService(ES_Event_t ThisEvent)
         case CookLED_Off:
         {
             if (ThisEvent.EventType == NEW_PIZZA)
-            {
+            {   
+                #ifdef COOK_LED_DEBUG
                 DB_printf("CookSingleLEDService: NEW_PIZZA, state CookLED_Off -> CookLED_On\r\n");
+                #endif
                 SetCookLED(true);
                 CurrentState = CookLED_On;
             }
@@ -164,7 +171,9 @@ ES_Event_t RunCookSingleLEDService(ES_Event_t ThisEvent)
         {
             if ((ThisEvent.EventType == NO_PIZZA))
             {
+                #ifdef COOK_LED_DEBUG
                 DB_printf("CookSingleLEDService: NO_PIZZA, state CookLED_On -> CookLED_Off\r\n");
+                #endif
                 SetCookLED(false);
                 CurrentState = CookLED_Off;
             }

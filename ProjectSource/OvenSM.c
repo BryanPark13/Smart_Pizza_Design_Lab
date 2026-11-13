@@ -18,7 +18,6 @@
 
 /*----------------------------- Include Files -----------------------------*/
 #include <stdlib.h>     /* rand, srand */
-#include <xc.h>         /* for the IR sensor pin read in IsPanInOven() */
 #include "dbprintf.h"
 
 #include "ES_Configure.h"
@@ -31,22 +30,22 @@
 #include "CookSingleLEDService.h"
 #include "SoundService.h"
 #include "GameDisplayService.h"
+#include "EventCheckers.h"
 
 /*----------------------------- Module Defines ----------------------------*/
 
 // Use keypress to simulate events received, for debugging
 // #define OVEN_SM_TEST_KEYS
+// #define OVEN_SM_DEBUG
 
 
 #define TICK_PERIOD_MS            100u    /* CookTickTimer period */
 #define WAIT_NEW_PIZZA_MS        3000u    /* pause between pizzas */
  
 #define MIN_COOK_DURATION_MS     1000u    /* StillRaw -> Cooking */
-#define MIN_TARGET_COOK_S           6u    /* TargetCookTime range, whole seconds */
-#define MAX_TARGET_COOK_S          10u    
 #define BURNT_THRESHOLD_PERCENT    50u    /* burnt at Target + 50% of Target */
 
-#define MAX_COOK_DISPLAY_S           15u    /* max time available on CookDisplay
+#define MAX_COOK_DISPLAY_S           15u    /* max time available on CookDisplay*/
 
 /* Pizza list: target cook times (whole seconds) come in pairs that each add
    up to 16 s. At GAME_START the pairs are shuffled and each pair's order is
@@ -61,23 +60,25 @@
 #define SCORE_LOSS_PER_100MS      10     /* lost per 100 ms off target */
 #define BURNT_COOK_SCORE           0     /* 0 points for burnt pizza */
  
-/* IR beam sensor.  */                                               
-#define IR_BEAM_PIN               PORTAbits.RA1
-#define IR_BEAM_BROKEN_LEVEL      0                          // TODO: set to level it reads when beam is broken (pan in oven)
- 
 
 /*---------------------------- Module Functions ---------------------------*/
-/* prototypes for private functions for this machine.They should be functions
-   relevant to the behavior of this state machine
-*/
+// prototypes for private functions for this machine.They should be functions
+// relevant to the behavior of this state machine
+
 static bool IsPanInOven(void);
 static void CreateNewPizza(void);
 static void GeneratePizzaList(void);
+static void StartCooking(void);
+static void EnterReadyPanOut(void);
 static uint16_t CalculateCookScore(bool IsBurnt);
 
-// static void PostEvent(bool (*PostFunc)(ES_Event_t), ES_EventType_t Type,
-//                       uint16_t Param);
-// static void PostCookTick(ES_EventType_t TickType);
+
+static void PostCookTick(ES_EventType_t TickType);
+static void AdvanceCookTick(void);
+static void PostNewPizza(void);
+static void PostNoPizza(void);
+static void PostEvent(bool (*PostFunc)(ES_Event_t), ES_EventType_t Type,
+                      uint16_t Param);
 
 
 /*---------------------------- Module Variables ---------------------------*/
@@ -121,8 +122,8 @@ bool InitOvenSM(uint8_t Priority)
     #ifdef OVEN_SM_TEST_KEYS
     DB_printf("OvenSM: Keypress to simulate events received, for debugging\r\n");
     DB_printf("z for GAME_SETUP\r\n");
-    DB_printf("x for GAME_START\r\n");
-    DB_printf("c for COOK_PAN_OUT\r\n");
+    DB_printf("x for COOK_PAN_OUT\r\n");
+    DB_printf("c for GAME_START\r\n");
     DB_printf("v for GAME_OVER\r\n");
     DB_printf("b for COOK_PAN_IN\r\n\n");
     #endif  // OVEN_SM_TEST_KEYS
@@ -155,51 +156,44 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
 
     ReturnEvent.EventType = ES_NO_EVENT; //assume no errors
 
-    ES_Event_t NewEventToPost;
 
     #ifdef OVEN_SM_TEST_KEYS
-    /* Keypress check for debugging */
+
+    ES_Event_t NewEventToPost;
     if (ThisEvent.EventType == ES_NEW_KEY)
     {   
         DB_printf("ES_NEW_KEY received with -> %c <- in OvenSM\r\n",
             (char)ThisEvent.EventParam);   
 
-        if (ThisEvent.EventParam == 'z')   // z for GAME_SETUP
-        {   
-            NewEventToPost.EventType = GAME_SETUP;
+        NewEventToPost.EventType  = ES_NO_EVENT;   // stays this if key unused
+
+        switch (ThisEvent.EventParam)
+        {
+            case 'z': NewEventToPost.EventType = GAME_SETUP;   break;
+            case 'x': NewEventToPost.EventType = COOK_PAN_OUT; break;
+            case 'c': NewEventToPost.EventType = GAME_START;   break;
+            case 'v': NewEventToPost.EventType = GAME_OVER;    break;
+            case 'b': NewEventToPost.EventType = COOK_PAN_IN;  break;
+            default:                                           break;
+        }
+
+        if (NewEventToPost.EventType != ES_NO_EVENT)
+        {
             PostToOvenSM(NewEventToPost);
         }
-        if(ThisEvent.EventParam == 'x')   // x for COOK_PAN_OUT
-        {   
-            NewEventToPost.EventType = COOK_PAN_OUT;
-            PostToOvenSM(NewEventToPost);
-        }
-        if(ThisEvent.EventParam == 'c')   // c for GAME_START
-        {   
-            NewEventToPost.EventType = GAME_START;
-            PostToOvenSM(NewEventToPost);
-        }
-        if(ThisEvent.EventParam == 'v')   // v for GAME_OVER
-        {   
-            NewEventToPost.EventType = GAME_OVER;
-            PostToOvenSM(NewEventToPost);
-        }
-        if(ThisEvent.EventParam == 'b')   // b for COOK_PAN_IN
-        {   
-            NewEventToPost.EventType = COOK_PAN_IN;
-            PostToOvenSM(NewEventToPost);
-        }
-    return ReturnEvent;
+        return ReturnEvent;
     }
     #endif  // OVEN_SM_TEST_KEYS
 
 
     /* GAME_OVER: from any state, stop everything and go back to OvenOff */
-    if ((ThisEvent.EventType == GAME_OVER) && (CurrentState != InitPState))
+    if ((ThisEvent.EventType == GAME_OVER) && (CurrentState != OvenInitPState))
     {
         ES_Timer_StopTimer(COOK_TICK_TIMER);
         ES_Timer_StopTimer(WAIT_NEW_PIZZA_TIMER);
+        #ifdef OVEN_SM_DEBUG
         DB_printf("OvenSM: GAME_OVER, state unknown -> OvenOff\r\n");
+        #endif
         CurrentState = OvenOff;
         return ReturnEvent;
     }
@@ -212,7 +206,9 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
         {
             if (ThisEvent.EventType == ES_INIT)
             {
+                #ifdef OVEN_SM_DEBUG
                 DB_printf("OvenSM: state OvenInitPState -> OvenOff\r\n");
+                #endif
                 CurrentState = OvenOff; 
             }
         }
@@ -220,19 +216,21 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
 
         case OvenOff:
         {   
-            DB_printf("OvenSM: In OvenOff state\r\n");
             if (ThisEvent.EventType == GAME_SETUP)
             {
                 if (IsPanInOven())
                 {   
+                    #ifdef OVEN_SM_DEBUG
                     DB_printf("OvenSM: received GAME_SETUP, pan in oven. state OvenOff -> OvenSetup\r\n");
+                    #endif
                     CurrentState = OvenSetup;
                 }
                 else // pan not in oven
                 {   
+                    #ifdef OVEN_SM_DEBUG
                     DB_printf("OvenSM: received GAME_SETUP, pan NOT in oven. state OvenOff -> OvenOn\r\n");
-                    NewEventToPost.EventType = OVEN_READY;
-                    PostToGameManagerSM(NewEventToPost);
+                    #endif
+                    PostEvent(PostToGameManagerSM, OVEN_READY, 0);
                     CurrentState = OvenOn;
                 }
             }
@@ -241,12 +239,12 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
 
         case OvenSetup:
         {
-            DB_printf("OvenSM: In OvenSetup state\r\n");
             if (ThisEvent.EventType == COOK_PAN_OUT)
             {
-                NewEventToPost.EventType = OVEN_READY;
-                PostToGameManagerSM(NewEventToPost);
+                #ifdef OVEN_SM_DEBUG
                 DB_printf("OvenSM: received COOK_PAN_OUT, state OvenSetup -> OvenOn\r\n");
+                #endif
+                PostEvent(PostToGameManagerSM, OVEN_READY, 0);
                 CurrentState = OvenOn;
             }
         }
@@ -254,11 +252,9 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
 
         case OvenOn:
         {
-            DB_printf("OvenSM: In OvenOn state\r\n");
             if (ThisEvent.EventType == GAME_START)
             {   
-                DB_printf("OvenSM: received GAME_START");
-
+                
                 /* Seed once, from the time the player pressed start, so the
                    target sequence differs from game to game. */
                 if (!RandomSeeded)
@@ -268,15 +264,14 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
                 }
                 GeneratePizzaList();   
                 CreateNewPizza();
+
+                PostNewPizza();
+
+                #ifdef OVEN_SM_DEBUG
+                DB_printf("OvenSM: received GAME_START \r\n");
                 DB_printf("OvenSM: Created new pizza for %u ms\r\n", TargetCookTime);
-
-                NewEventToPost.EventType = NEW_PIZZA;
-                NewEventToPost.EventParam = TargetCookTime;
-                PostToNeoPixelStripService(NewEventToPost);
-                PostToCookSingleLEDService(NewEventToPost);
-
-                DB_printf("OvenSM: state OvenOn -> ReadyPanOut\r\n");
-                CurrentState = ReadyPanOut;
+                #endif
+                EnterReadyPanOut();
             }
         }
         break; // end OvenOn state
@@ -284,13 +279,12 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
 
         case ReadyPanOut:
         {
-            DB_printf("OvenSM: In ReadyPanOut state\r\n");
             if (ThisEvent.EventType == COOK_PAN_IN)
             {
-                CurrCookDuration = 0;
-                ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
-                DB_printf("OvenSM: received COOK_PAN_IN, state ReadyPanOut -> Cooking\r\n");
-                CurrentState = StillRaw;
+                 #ifdef OVEN_SM_DEBUG
+                    DB_printf("OvenSM: received COOK_PAN_IN, state ReadyPanOut -> StillRaw\r\n");
+                #endif
+                StartCooking();
             }
         }
         break; // end ReadyPanOut state
@@ -298,16 +292,21 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
 
         case StillRaw:
         {
+            #ifdef OVEN_SM_DEBUG
             DB_printf("OvenSM: In StillRaw state, CurrCookDuration = %u\r\n", CurrCookDuration);
+            #endif
             if (ThisEvent.EventType == COOK_PAN_OUT)   
             {
                 /* Pulled out pan too early: let the player put it back in and
                    start this pizza again. Re-send NEW_PIZZA so the strip
                    clears the fill and lights the same target LED blue. */
-                DB_printf("OvenSM: received COOK_PAN_OUT, state StillRaw -> ReadyPanOut\r\n");
+                
                 ES_Timer_StopTimer(COOK_TICK_TIMER);
-                NewEventToPost.EventType = NEW_PIZZA;
-                PostToNeoPixelStripService(NewEventToPost);                   
+                PostNewPizza();      
+                
+                #ifdef OVEN_SM_DEBUG
+                DB_printf("OvenSM: received COOK_PAN_OUT, state StillRaw -> ReadyPanOut\r\n");
+                #endif
                 CurrentState = ReadyPanOut;
             }
             else if ((ThisEvent.EventType == ES_TIMEOUT) &&
@@ -315,25 +314,17 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
             {
                 if (CurrCookDuration < MIN_COOK_DURATION_MS)    // stay in StillRaw state
                 {
-                    NewEventToPost.EventType = COOK_TICK_RAW;
-                    NewEventToPost.EventParam = CurrCookDuration;
-                    PostToNeoPixelStripService(NewEventToPost);     
-
-                    CurrCookDuration += TICK_PERIOD_MS;
-                    ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
-
+                    PostCookTick(COOK_TICK_RAW);
+                    AdvanceCookTick();
                 }
                 else // CurrCookDuration >= MIN_COOK_DURATION_MS: transition to Cooking state
                 {
-                    NewEventToPost.EventType = COOK_TICK;
-                    NewEventToPost.EventParam = CurrCookDuration;
-                    PostToNeoPixelStripService(NewEventToPost);
-                    PostToSoundService(NewEventToPost);
+                    PostCookTick(COOK_TICK);
+                    AdvanceCookTick();
 
-                    CurrCookDuration += TICK_PERIOD_MS;
-                    ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
-
+                    #ifdef OVEN_SM_DEBUG
                     DB_printf("OvenSM: state StillRaw -> Cooking\r\n");
+                    #endif
                     CurrentState = Cooking;
                 }
                 
@@ -345,29 +336,25 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
 
         case Cooking:
         {
+            #ifdef OVEN_SM_DEBUG
             DB_printf("OvenSM: In Cooking state, CurrCookDuration = %u\r\n", CurrCookDuration);
+            #endif
             if (ThisEvent.EventType == COOK_PAN_OUT)  // transition to IdlePanOut state
             {
-                DB_printf("OvenSM: received COOK_PAN_OUT");
                 ES_Timer_StopTimer(COOK_TICK_TIMER);
  
                 CookScore = CalculateCookScore(/*IsBurnt=*/false);
-                DB_printf("OvenSM: Cooked pizza, score = %u\r\n", CookScore);
 
-                NewEventToPost.EventType = NEW_PIZZA_COOKED;
-                NewEventToPost.EventParam = (uint16_t)CookScore;
-
-                PostToGameManagerSM(NewEventToPost);    
-                /* Only a good pizza goes to the cutting station */
-                PostToSlicerSM(NewEventToPost);
-              
-                NewEventToPost.EventType = NO_PIZZA;
-                PostToNeoPixelStripService(NewEventToPost);
-                PostToCookSingleLEDService(NewEventToPost);
-
+                PostEvent(PostToGameManagerSM, NEW_PIZZA_COOKED, CookScore);
+                PostEvent(PostToSlicerSM,      NEW_PIZZA_COOKED, CookScore); // Only good pizza goes to SlicerSM
+                PostNoPizza();
+                
                 ES_Timer_InitTimer(WAIT_NEW_PIZZA_TIMER, WAIT_NEW_PIZZA_MS);
 
-                DB_printf("OvenSM: state Cooking -> IdlePanOut\r\n");
+                #ifdef OVEN_SM_DEBUG
+                DB_printf("OvenSM: received COOK_PAN_OUT, state Cooking -> IdlePanOut\r\n");
+                #endif
+
                 CurrentState = IdlePanOut;
             }
             else if ((ThisEvent.EventType == ES_TIMEOUT) &&
@@ -375,26 +362,18 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
             {
                 if (CurrCookDuration < BurntTime)  // stay in Cooking state 
                 {
-                    NewEventToPost.EventType = COOK_TICK;
-                    NewEventToPost.EventParam = CurrCookDuration;
-                    PostToNeoPixelStripService(NewEventToPost);
-                    PostToSoundService(NewEventToPost);
-
-                    CurrCookDuration += TICK_PERIOD_MS;
-                    ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
+                    PostCookTick(COOK_TICK);
+                    AdvanceCookTick();
      
                 }
                 else // CurrCookDuration >= BurntTime: transition to Burnt state
                 {
-                    NewEventToPost.EventType = COOK_TICK_BURNT;
-                    NewEventToPost.EventParam = CurrCookDuration;
-                    PostToNeoPixelStripService(NewEventToPost);
-                    PostToSoundService(NewEventToPost);
+                    PostCookTick(COOK_TICK_BURNT);
+                    AdvanceCookTick();
 
-                    CurrCookDuration += TICK_PERIOD_MS;
-                    ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
-                    
+                    #ifdef OVEN_SM_DEBUG
                     DB_printf("OvenSM: state Cooking -> Burnt\r\n");
+                    #endif
                     CurrentState = Burnt;
                 }
                  
@@ -405,47 +384,37 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
 
         case Burnt:
         {
+            #ifdef OVEN_SM_DEBUG
             DB_printf("OvenSM: In Burnt state, CurrCookDuration = %u\r\n", CurrCookDuration);
+            #endif
+
             if (ThisEvent.EventType == COOK_PAN_OUT)  // transition to IdlePanOut state
             {
-                DB_printf("OvenSM: received COOK_PAN_OUT");
                 ES_Timer_StopTimer(COOK_TICK_TIMER);
  
                 CookScore = CalculateCookScore(/*IsBurnt=*/true);
-                DB_printf("OvenSM: Burnt pizza, score = %u\r\n", CookScore);
 
-                NewEventToPost.EventType = NEW_PIZZA_COOKED;
-                NewEventToPost.EventParam = (uint16_t)CookScore;
-
-                PostToGameManagerSM(NewEventToPost);    
-                /* burnt pizza does NOT go to cutting station */
-              
-                NewEventToPost.EventType = NO_PIZZA;
-                PostToNeoPixelStripService(NewEventToPost);
-                PostToCookSingleLEDService(NewEventToPost);
+                PostEvent(PostToGameManagerSM, NEW_PIZZA_COOKED, CookScore);
+                // Burnt pizza does NOT go to SlicerSM
+                PostNoPizza();
 
                 ES_Timer_InitTimer(WAIT_NEW_PIZZA_TIMER, WAIT_NEW_PIZZA_MS);
 
-                DB_printf("OvenSM: state Burnt -> IdlePanOut\r\n");
+                 #ifdef OVEN_SM_DEBUG
+                DB_printf("OvenSM: received COOK_PAN_OUT, state Burnt -> IdlePanOut\r\n");
+                #endif
+
                 CurrentState = IdlePanOut;
             }
             else if ((ThisEvent.EventType == ES_TIMEOUT) &&   // stay in Burnt state
                 (ThisEvent.EventParam == COOK_TICK_TIMER)) 
             {
-                NewEventToPost.EventType = COOK_TICK_BURNT;
-                NewEventToPost.EventParam = CurrCookDuration;
-                PostToNeoPixelStripService(NewEventToPost);
-                PostToSoundService(NewEventToPost);
+                PostCookTick(COOK_TICK_BURNT);
 
                 if (CurrCookDuration < MAX_COOK_DISPLAY_S * 1000u)  
                 {
-                    CurrCookDuration += TICK_PERIOD_MS;
-                    ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
-                }
-                else{ // CurrCookDuration exceeds MAX_COOK_DISPLAY_S
-                    //Stop incrementing CurrCookDuration & dont start new CookTickTimer
-                    ES_Timer_StopTimer(COOK_TICK_TIMER);
-                }       
+                    AdvanceCookTick();
+                }    
             }        
         }   
         break; // end Burnt state
@@ -456,15 +425,13 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
                 (ThisEvent.EventParam == WAIT_NEW_PIZZA_TIMER))
             {
                 CreateNewPizza();
+                PostNewPizza();
+
+                #ifdef OVEN_SM_DEBUG
                 DB_printf("OvenSM: Created new pizza for %u ms\r\n", TargetCookTime);
+                #endif
 
-                NewEventToPost.EventType = NEW_PIZZA;
-                NewEventToPost.EventParam = TargetCookTime;
-                PostToNeoPixelStripService(NewEventToPost);
-                PostToCookSingleLEDService(NewEventToPost);
-
-                DB_printf("OvenSM: state IdlePanOut -> ReadyPanOut\r\n");
-                CurrentState = ReadyPanOut;
+                EnterReadyPanOut();            
             }
         }
         break; // end IdlePanOut state
@@ -489,12 +456,11 @@ OvenSMState_t QueryOvenSM(void)
  private functions
  ***************************************************************************/
 
- static bool IsPanInOven(void)
-/* True when IR beam is broken, i.e. pan is in oven. */
+/* True when the debounced IR beam is broken, i.e. pan is in oven. */
+static bool IsPanInOven(void)
 {
-    return (IR_BEAM_PIN == IR_BEAM_BROKEN_LEVEL);
+    return IsIRBeamBroken(); //from EventCheckers
 }
-
 
 /* Build this game's pizza list: shuffle the pairs (Fisher-Yates), then flip
    each pair's order at random. */
@@ -543,6 +509,39 @@ static void CreateNewPizza(void)
     BurntTime = TargetCookTime + (uint16_t)((uint32_t)TargetCookTime * BURNT_THRESHOLD_PERCENT / 100u);
 }
 
+
+/* Start cooking the current pizza: reset the cook clock, start ticking,
+   and go to StillRaw. Used when the pan goes in, or is already in when a
+   new pizza is created. */
+static void StartCooking(void)
+{
+    CurrCookDuration = 0;
+    ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
+    CurrentState = StillRaw;
+}
+
+
+/* Called whenever a new pizza is ready. If the player already pushed the
+   pan in (while OvenOn or IdlePanOut ignored COOK_PAN_IN), start cooking
+   now; otherwise wait in ReadyPanOut for COOK_PAN_IN. */
+static void EnterReadyPanOut(void)
+{
+    if (IsPanInOven())
+    {
+        #ifdef OVEN_SM_DEBUG
+        DB_printf("OvenSM: pan already in, -> StillRaw\r\n");
+        #endif
+        StartCooking();
+    }
+    else
+    {
+        #ifdef OVEN_SM_DEBUG
+        DB_printf("OvenSM: -> ReadyPanOut\r\n");
+        #endif
+        CurrentState = ReadyPanOut;
+    }
+}
+
 static uint16_t CalculateCookScore(bool IsBurnt)
 {
     int32_t  Score;
@@ -551,21 +550,78 @@ static uint16_t CalculateCookScore(bool IsBurnt)
     {
         return BURNT_COOK_SCORE;
     }
- 
     else
     {
+        int32_t ErrorMs = (CurrCookDuration > TargetCookTime) ?
+                (CurrCookDuration - TargetCookTime) :  // if overcooked, how much over
+                (TargetCookTime - CurrCookDuration);   // if undercooked, how much under
+    
+        Score = (int32_t)MAX_COOK_SCORE - (int32_t)(ErrorMs / 100u) * SCORE_LOSS_PER_100MS;
         
-    int32_t ErrorMs = (CurrCookDuration > TargetCookTime) ?
-              (CurrCookDuration - TargetCookTime) :  // if overcooked, how much over
-              (TargetCookTime - CurrCookDuration);   // if undercooked, how much under
- 
-    Score = (int32_t)MAX_COOK_SCORE - (int32_t)(ErrorMs / 100u) * SCORE_LOSS_PER_100MS;
-    DB_printf("OvenSM: CurrCookDuration=%u, TargetCookTime=%u, ErrorMs=%d, Score=%d\r\n",
-              CurrCookDuration, TargetCookTime, ErrorMs, Score);
-    if (Score < 0)
-    {
-        Score = 0;
-    }
+        #ifdef OVEN_SM_DEBUG
+        DB_printf("OvenSM: CurrCookDuration=%u, TargetCookTime=%u, ErrorMs=%d, Score=%d\r\n",
+                CurrCookDuration, TargetCookTime, ErrorMs, Score);
+        #endif
+
+        if (Score < 0)
+        {
+            Score = 0;
+        }
     }
     return (uint16_t)Score;
+}
+
+
+/* Post one cook tick at the current duration. Raw ticks go to the strip
+   only; COOK_TICK and COOK_TICK_BURNT also go to SoundService. */
+static void PostCookTick(ES_EventType_t TickType)
+{
+    ES_Event_t TickEvent;
+    TickEvent.EventType  = TickType;
+    TickEvent.EventParam = CurrCookDuration;
+    PostToNeoPixelStripService(TickEvent);
+    if (TickType != COOK_TICK_RAW)
+    {
+        PostToSoundService(TickEvent);
+    }
+}
+
+
+/* Advance the cook clock one tick and restart the tick timer. */
+static void AdvanceCookTick(void)
+{
+    CurrCookDuration += TICK_PERIOD_MS;
+    ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
+}
+
+/* Post NEW_PIZZA event to NeoPixelStripService and CookSingleLEDService. */
+static void PostNewPizza(void)
+{
+    ES_Event_t PizzaEvent;
+    PizzaEvent.EventType  = NEW_PIZZA;
+    PizzaEvent.EventParam = TargetCookTime;
+    PostToNeoPixelStripService(PizzaEvent);
+    PostToCookSingleLEDService(PizzaEvent);
+}
+
+
+/* Post NO_PIZZA event to NeoPixelStripService and CookSingleLEDService. */
+static void PostNoPizza(void)
+{
+    ES_Event_t PizzaEvent;
+    PizzaEvent.EventType  = NO_PIZZA;
+    PizzaEvent.EventParam = 0;
+    PostToNeoPixelStripService(PizzaEvent);
+    PostToCookSingleLEDService(PizzaEvent);
+}
+
+
+/* Build and post a single event to one service. */
+static void PostEvent(bool (*PostFunc)(ES_Event_t), ES_EventType_t Type,
+                      uint16_t Param)
+{
+    ES_Event_t NewEvent;
+    NewEvent.EventType  = Type;
+    NewEvent.EventParam = Param;
+    PostFunc(NewEvent);
 }

@@ -32,6 +32,9 @@
 #include "SoundService.h"
 #include "TreatServoService.h"
 
+
+#include "ServoPWM.h"
+
 /*----------------------------- Module Defines ----------------------------*/
 // Use keypress to simulate events received, for debugging
 // #define GM_TEST_KEYS
@@ -61,6 +64,8 @@ static void PostToAll(ES_EventType_t Type, uint16_t Param);
 static void PostToGDSNewState(GameManagerSMState_t NewState);
 static void AddToTotalScore(uint16_t Points);
 static bool IsPlayerActivity(ES_EventType_t Type);
+static void InitServoPWM(void);
+
 #ifdef GM_TEST_KEYS
 static void HandleTestKey(char Key);
 #endif
@@ -111,6 +116,7 @@ bool InitGameManagerSM(uint8_t Priority)
     DB_printf("b for COOK_PAN_IN\r\n");
     #endif  // GM_TEST_KEYS
 
+    InitServoPWM();
 
     ThisEvent.EventType = ES_INIT;
 
@@ -350,8 +356,10 @@ static void AddToTotalScore(uint16_t Points)
  
     if (NewScore > MAX_SCORE)
     {
+        #ifdef GM_DEBUG
         DB_printf("GameManagerSM: score %u + %u exceeds max %u\r\n",
                   TotalScore, Points, MAX_SCORE);
+        #endif
         NewScore = MAX_SCORE;
     }
     TotalScore = (uint16_t)NewScore;
@@ -364,8 +372,10 @@ static void AddToTotalScore(uint16_t Points)
  /* Idle screen. Reset the score and tell every service to reset its
    hardware (knife up, treat servo reset, LEDs and strip off). */
 static void EnterWelcome(void)
-{
+{   
+    #ifdef GM_DEBUG
     DB_printf("GameManagerSM: -> Welcome\r\n");
+    #endif
     CurrentState = Welcome;
  
     ES_Timer_StopTimer(INACTIVITY_TIMER);
@@ -464,3 +474,14 @@ static void EnterGameOver(bool DispenseTreat)
     ES_Timer_InitTimer(GAMEOVER_HOLD_TIMER, GAMEOVER_HOLD_TIME);
 }
 
+static void InitServoPWM(void)
+{
+    PWMSetup_BasicConfig(NUM_PWM_CHANNELS);
+    PWMSetup_SetPeriodOnTimer(SERVO_PERIOD_TICKS, SERVO_TIMER);
+
+    PWMSetup_AssignChannelToTimer(CUTTER_SERVO_CHANNEL, SERVO_TIMER);
+    PWMSetup_MapChannelToOutputPin(CUTTER_SERVO_CHANNEL, CUTTER_SERVO_PIN);
+
+    PWMSetup_AssignChannelToTimer(TREAT_SERVO_CHANNEL, SERVO_TIMER);
+    PWMSetup_MapChannelToOutputPin(TREAT_SERVO_CHANNEL, TREAT_SERVO_PIN);
+}
