@@ -24,9 +24,11 @@
 bool Check4Keystroke(void);
 bool Check4SoundComplete(void);
 bool Check4PanAngle(void);      // AS5600 analog OUT on RB12/AN12 -> SlicerSM
+uint16_t QueryPanAngle(void); 
 bool Check4StartButton(void);   // start button on RA4 -> GameManagerSM
 bool Check4CutButton(void);     // cut button on RB9 -> KnifeSM
 bool Check4IRBeam(void);        // IR beam on RA1 -> OvenSM
 bool IsIRBeamBroken(void);
+
 
 #endif /* EventCheckers_H */
