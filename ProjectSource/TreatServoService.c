@@ -29,7 +29,7 @@
 
 /*----------------------------- Module Defines ----------------------------*/
 // Uncomment to dispense on key 't' from the terminal (bench testing)
-#define TREAT_SERVO_TEST_KEYS
+// #define TREAT_SERVO_TEST_KEYS
 
 #define SERVO_CHANNEL     2           // OC2 (legal OC2 pins: RA1 RB1 RB5 RB8 RB11)
 #define SERVO_PIN         PWM_RPB5    // pin 14
