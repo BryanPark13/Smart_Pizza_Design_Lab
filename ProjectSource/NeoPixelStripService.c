@@ -16,8 +16,8 @@
      fill past blue        -> the fill turns RED and keeps growing red;
                               the blue target pixel stays blue
      NO_PIZZA              -> cook bar off
-     The bar spans MAX_COOK_DISPLAY_MS (7.5 s); with 43 pixels one pixel
-     is ~0.17 s, and it scales if the bar is resized.
+     The bar spans MAX_COOK_DISPLAY_MS (15 s); with 43 pixels one pixel
+     is ~0.35 s, and it scales if the bar is resized.
 
    Pixels PIXEL_CUT_START..PIXEL_CUT_END (default 45..89): CUT bar
      SLICER_READY(N)       -> clear, block N lit BLUE (N = TargetCuts, 2..4)
@@ -94,7 +94,7 @@
 // Cook bar: the whole bar spans MAX_COOK_DISPLAY_MS, however long it is
 #define COOK_FIRST_PIXEL      PIXEL_COOK_START
 #define COOK_NUM_PIXELS       (PIXEL_COOK_END - PIXEL_COOK_START + 1u)
-#define MAX_COOK_DISPLAY_MS   7500u  // must match MAX_COOK_DISPLAY_MS in OvenSM
+#define MAX_COOK_DISPLAY_MS  15000u  // must match MAX_COOK_DISPLAY_S * 1000 in OvenSM
 
 // Cut bar: split into CUT_NUM_BLOCKS equal blocks, 1 dark pixel after each
 #define CUT_FIRST_PIXEL       PIXEL_CUT_START
@@ -490,7 +490,7 @@ static void ShowStrip(void)
 #ifdef NEOPIXEL_TEST_KEYS
 /* Bench test without OvenSM / SlicerSM. Digits only, so these never clash
    with the letter test keys in OvenSM / SlicerSM / KnifeSM / GameManagerSM:
-   1 new pizza (4 s target)   2 +250 ms cook time (red past blue)
+   1 new pizza (8 s target)   2 +500 ms cook time (red past blue)
    3 no pizza
    7 slicer ready, 3 cuts     8 one more cut (4th is red)   9 cut done */
 static void HandleTestKey(char Key)
@@ -502,16 +502,16 @@ static void HandleTestKey(char Key)
   E.EventParam = 0;
   switch (Key)
   {
-    case '1': E.EventType = NEW_PIZZA; E.EventParam = 4000; TestCookMs = 0;
+    case '1': E.EventType = NEW_PIZZA; E.EventParam = 8000; TestCookMs = 0;
               break;
     case '2': if (!CookActive)          // no pizza yet (or strip was
               {                         // cleared): start one first
-                ES_Event_t NewPizza = { NEW_PIZZA, 4000 };
+                ES_Event_t NewPizza = { NEW_PIZZA, 8000 };
                 HandleGameEvent(NewPizza);
                 TestCookMs = 0;
               }
-              TestCookMs += 250;
-              E.EventType  = (TestCookMs >= 6000u) ? COOK_TICK_BURNT  // as OvenSM
+              TestCookMs += 500;
+              E.EventType  = (TestCookMs >= 12000u) ? COOK_TICK_BURNT  // as OvenSM
                                                     : COOK_TICK;
               E.EventParam = TestCookMs;
               break;
