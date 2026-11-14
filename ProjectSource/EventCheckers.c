@@ -228,7 +228,19 @@ bool Check4PanAngle(void)
   uint16_t        Filtered;
   int32_t         Diff;
   int16_t         Delta;
- 
+  static bool     AdcConfigured = false;
+
+  // Configure the ADC once for AN12 (RB12). Without this, numChanInSet is 0,
+  // ADC_MultiRead writes nothing, and Result[0] is uninitialized garbage.
+  if (!AdcConfigured)
+  {
+    TRISBbits.TRISB12 = 1;              // input
+    ANSELBbits.ANSB12 = 1;              // analog
+    ADC_ConfigAutoScan(BIT12HI);
+    AdcConfigured = true;
+    return false;                       // let a conversion finish first
+  }
+
   ADC_MultiRead(Result);
   Raw = (uint16_t)Result[0];
  
