@@ -32,7 +32,6 @@
 #include "SoundService.h"
 #include "TreatServoService.h"
 
-
 #include "ServoPWM.h"
 
 /*----------------------------- Module Defines ----------------------------*/
@@ -48,7 +47,7 @@
 #define GAME_LENGTH_SEC    60              // s
 #define COUNTDOWN_SEC      3               // s
 #define INACTIVITY_TIME    (20 * ONE_SEC)  // ms
-#define GAMEOVER_HOLD_TIME (10 * ONE_SEC)  // ms
+#define GAMEOVER_HOLD_TIME (20 * ONE_SEC)  // ms
 
 // Score limits (4-digit display, no minus sign)
 #define MIN_SCORE          0
@@ -176,6 +175,10 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                 EnterSetupGame();
                 CurrentState = SetupGame;
             }
+            else if (ThisEvent.EventType == SOUND_COMPLETE)
+            {
+                PostEvent(PostToSoundService, WELCOME, 0);   // loop welcome
+            }
         }
         break;
 
@@ -208,6 +211,7 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                     CountdownTime-=1;
                     // Shows 2, then 1, then "GO!", one per second
                     PostEvent(PostToGameDisplayService, COUNTDOWN, CountdownTime);
+                    PostEvent(PostToSoundService, COUNTDOWN, CountdownTime);   // 2, 1, then 0 = GO
                     ES_Timer_InitTimer(COUNTDOWN_TIMER, ONE_SEC);
                 }
                 else
@@ -238,6 +242,7 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                 NumPizzasCooked++;
                 AddToTotalScore(ThisEvent.EventParam);
                 PostEvent(PostToGameDisplayService, UPDATE_SCORE, TotalScore);
+                PostEvent(PostToSoundService, UPDATE_SCORE, 0);
                 #ifdef GM_DEBUG
                     DB_printf("GameManagerSM: pizza cooked (%u pts), total %u\r\n",
                           ThisEvent.EventParam, TotalScore);
@@ -248,6 +253,7 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                 NumPizzasCut++;
                 AddToTotalScore(ThisEvent.EventParam);
                 PostEvent(PostToGameDisplayService, UPDATE_SCORE, TotalScore);
+                PostEvent(PostToSoundService, UPDATE_SCORE, 0);
                 #ifdef GM_DEBUG
                     DB_printf("GameManagerSM: pizza cut (%u pts), total %u\r\n",
                           ThisEvent.EventParam, TotalScore);
@@ -400,7 +406,7 @@ static void EnterSetupGame(void)
         DB_printf("GameManagerSM: -> SetupGame\r\n");
     #endif
     CurrentState = SetupGame;
- 
+    PostEvent(PostToSoundService, STOP_SOUND, 0);
     ES_Timer_InitTimer(INACTIVITY_TIMER, INACTIVITY_TIME);
     PostEvent(PostToOvenSM, GAME_SETUP, 0);
     PostToGDSNewState(SetupGame);
@@ -419,6 +425,8 @@ static void EnterCountdown(void)
     CountdownTime = COUNTDOWN_SEC;          // reset every game
     PostToGDSNewState(Countdown);         // display shows 3 on entry
     // PostEvent(PostToGameDisplayService, COUNTDOWN, CountdownTime); // redundant 
+
+    PostEvent(PostToSoundService, COUNTDOWN, CountdownTime);   // plays "3" sound
     ES_Timer_InitTimer(COUNTDOWN_TIMER, ONE_SEC);
 }
 

@@ -441,6 +441,7 @@ bool Check4SoundComplete(void)
             ES_Event_t ThisEvent;
             ThisEvent.EventType = SOUND_COMPLETE;
             PostToSoundService(ThisEvent);
+            // PostToGameManagerSM(ThisEvent);
             ReturnVal = true;
         }
         LastAct = CurrentAct;

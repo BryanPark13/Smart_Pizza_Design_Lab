@@ -37,8 +37,8 @@
 
 /*----------------------------- Module Defines ----------------------------*/
 // Use keypress to simulate events received, for debugging
-#define SLICER_TEST_KEYS
-#define SLICER_DEBUG
+// #define SLICER_TEST_KEYS
+// #define SLICER_DEBUG
 
 // Prints every CUT_PAN_MOVED angle to the terminal
 // #define PAN_ANGLE_DEBUG

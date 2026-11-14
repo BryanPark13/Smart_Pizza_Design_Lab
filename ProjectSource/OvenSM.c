@@ -35,12 +35,15 @@
 /*----------------------------- Module Defines ----------------------------*/
 
 // Use keypress to simulate events received, for debugging
-// #define OVEN_SM_TEST_KEYS
-// #define OVEN_SM_DEBUG
+#define OVEN_SM_TEST_KEYS
+#define OVEN_SM_DEBUG
 
 
 #define TICK_PERIOD_MS            100u    /* CookTickTimer period */
 #define WAIT_NEW_PIZZA_MS        3000u    /* pause between pizzas */
+#define SOUND_TICK_PERIOD_MS     1000u    /* one tick sound per second */
+#define NUM_TICK_SOUNDS            12u    /* TICK01..TICK12 on sound board */
+
  
 #define MIN_COOK_DURATION_MS     1000u    /* StillRaw -> Cooking */
 #define BURNT_THRESHOLD_PERCENT    50u    /* burnt at Target + 50% of Target */
@@ -580,9 +583,20 @@ static void PostCookTick(ES_EventType_t TickType)
     TickEvent.EventType  = TickType;
     TickEvent.EventParam = CurrCookDuration;
     PostToNeoPixelStripService(TickEvent);
+
     if (TickType != COOK_TICK_RAW)
-    {
-        PostToSoundService(TickEvent);
+    {   
+        /* One sound per second. Cooking starts at MIN_COOK_DURATION_MS
+           (1000 ms), so the first sound is step 0 and the step never
+           goes negative. */
+        if (CurrCookDuration % SOUND_TICK_PERIOD_MS == 0)
+        {
+            ES_Event_t SoundEvent;
+            SoundEvent.EventType  = TickType;
+            SoundEvent.EventParam =
+                (CurrCookDuration / SOUND_TICK_PERIOD_MS - 1) % NUM_TICK_SOUNDS;   /* 0..11 */
+            PostToSoundService(SoundEvent);
+        }
     }
 }
 

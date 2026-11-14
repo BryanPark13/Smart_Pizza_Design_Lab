@@ -30,7 +30,7 @@
 /*----------------------------- Module Defines ----------------------------*/
 
 //Use keypress to simulate events received, for debugging
-// #define KNIFE_TEST_KEYS
+#define KNIFE_TEST_KEYS
 // #define KNIFE_DEBUG
 
 

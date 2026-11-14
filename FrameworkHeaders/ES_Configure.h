@@ -280,6 +280,7 @@ typedef enum
   UPDATE_TIME,
   COUNTDOWN,
   GAME_OVER,
+  STOP_SOUND,
 
   
   /*****************OvenSM Events*******************/
