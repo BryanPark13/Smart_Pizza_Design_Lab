@@ -9,16 +9,17 @@
    Drives the 90-pixel NeoPixel strip (180 LEDs, wired in pairs, so 90
    addressable pixels) and draws the two game progress bars:
 
-   Pixels  0..44  COOK bar (from OvenSM)
+   Pixels PIXEL_COOK_START..PIXEL_COOK_END (default 2..44): COOK bar
      NEW_PIZZA(target ms)  -> clear, one BLUE pixel at the target time
      COOK_TICK_RAW / COOK_TICK(cook ms) -> GREEN fills from the left
                               toward the blue pixel (blue stays visible)
      fill past blue        -> the fill turns RED and keeps growing red;
                               the blue target pixel stays blue
      NO_PIZZA              -> cook bar off
-     The bar spans MAX_COOK_DISPLAY_MS, so one pixel = 1/3 s.
+     The bar spans MAX_COOK_DISPLAY_MS (7.5 s); with 43 pixels one pixel
+     is ~0.17 s, and it scales if the bar is resized.
 
-   Pixels 45..89  CUT bar (from SlicerSM)
+   Pixels PIXEL_CUT_START..PIXEL_CUT_END (default 45..89): CUT bar
      SLICER_READY(N)       -> clear, block N lit BLUE (N = TargetCuts, 2..4)
      ONE_CUT..FOUR_CUT     -> k cuts done: blocks 1..k GREEN, creeping
                               toward the blue block
@@ -66,6 +67,8 @@
 /*----------------------------- Module Defines ----------------------------*/
 // Uncomment for bench testing from the terminal (see HandleTestKey)
 // #define NEOPIXEL_TEST_KEYS
+// Uncomment to print every event the strip gets (cook ticks excluded)
+// #define NEOPIXEL_DEBUG
 
 #define NUM_PIXELS            90u
 #define BYTES_PER_PIXEL       3u
@@ -80,17 +83,38 @@
 #define PPS_SDO2              0b0100
 #define SPI_BRG_400NS         3u     // 20 MHz / (2 * (3 + 1)) = 2.5 MHz
 
-// Cook bar
-#define COOK_FIRST_PIXEL      0u
-#define COOK_NUM_PIXELS       45u
-#define MAX_COOK_DISPLAY_MS   15000u // matches MAX_COOK_DISPLAY_S in OvenSM
+// ---- Bar positions on the strip: TUNE THESE ----
+// Pixel numbers count from 0 at the DIN end; START and END are both lit
+// (inclusive). The two bars must not overlap and END must be < NUM_PIXELS.
+#define PIXEL_COOK_START      2u     // pixels 0-1 stay dark
+#define PIXEL_COOK_END        44u
+#define PIXEL_CUT_START       45u
+#define PIXEL_CUT_END         89u
 
-// Cut bar
-#define CUT_FIRST_PIXEL       45u
-#define CUT_NUM_PIXELS        45u
+// Cook bar: the whole bar spans MAX_COOK_DISPLAY_MS, however long it is
+#define COOK_FIRST_PIXEL      PIXEL_COOK_START
+#define COOK_NUM_PIXELS       (PIXEL_COOK_END - PIXEL_COOK_START + 1u)
+#define MAX_COOK_DISPLAY_MS   7500u  // must match MAX_COOK_DISPLAY_MS in OvenSM
+
+// Cut bar: split into CUT_NUM_BLOCKS equal blocks, 1 dark pixel after each
+#define CUT_FIRST_PIXEL       PIXEL_CUT_START
+#define CUT_NUM_PIXELS        (PIXEL_CUT_END - PIXEL_CUT_START + 1u)
 #define CUT_NUM_BLOCKS        4u     // SlicerSM MAX_CUTS (ONE..FOUR_CUT)
-#define CUT_BLOCK_PITCH       (CUT_NUM_PIXELS / CUT_NUM_BLOCKS)   // 11
-#define CUT_BLOCK_LEN         (CUT_BLOCK_PITCH - 1u)              // 10 lit, 1 gap
+#define CUT_BLOCK_PITCH       (CUT_NUM_PIXELS / CUT_NUM_BLOCKS)
+#define CUT_BLOCK_LEN         (CUT_BLOCK_PITCH - 1u)
+
+#if (PIXEL_COOK_END < PIXEL_COOK_START) || (PIXEL_CUT_END < PIXEL_CUT_START)
+#error "NeoPixel: a bar END is before its START"
+#endif
+#if (PIXEL_COOK_END >= NUM_PIXELS) || (PIXEL_CUT_END >= NUM_PIXELS)
+#error "NeoPixel: a bar END is past the end of the strip (NUM_PIXELS)"
+#endif
+#if !((PIXEL_COOK_END < PIXEL_CUT_START) || (PIXEL_CUT_END < PIXEL_COOK_START))
+#error "NeoPixel: cook and cut bars overlap"
+#endif
+#if (CUT_NUM_PIXELS < (2u * CUT_NUM_BLOCKS))
+#error "NeoPixel: cut bar too short, needs at least 2 pixels per block"
+#endif
 
 // Brightness: 0..255 per channel. Keep low: 180 LEDs at full white would
 // pull ~10 A. These levels are bright enough indoors.
@@ -177,6 +201,17 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
 {
   ES_Event_t ReturnEvent;
   ReturnEvent.EventType = ES_NO_EVENT;
+
+#ifdef NEOPIXEL_DEBUG
+  if ((ThisEvent.EventType != COOK_TICK) &&
+      (ThisEvent.EventType != COOK_TICK_RAW) &&
+      (ThisEvent.EventType != COOK_TICK_BURNT) &&
+      (ThisEvent.EventType != ES_NEW_KEY))
+  {
+    DB_printf("NeoPixel: event %d param %u state %d\r\n",
+              ThisEvent.EventType, ThisEvent.EventParam, CurrentState);
+  }
+#endif
 
 #ifdef NEOPIXEL_TEST_KEYS
   if (ES_NEW_KEY == ThisEvent.EventType)
@@ -455,7 +490,7 @@ static void ShowStrip(void)
 #ifdef NEOPIXEL_TEST_KEYS
 /* Bench test without OvenSM / SlicerSM. Digits only, so these never clash
    with the letter test keys in OvenSM / SlicerSM / KnifeSM / GameManagerSM:
-   1 new pizza (8 s target)   2 +500 ms cook time (red past blue)
+   1 new pizza (4 s target)   2 +250 ms cook time (red past blue)
    3 no pizza
    7 slicer ready, 3 cuts     8 one more cut (4th is red)   9 cut done */
 static void HandleTestKey(char Key)
@@ -467,16 +502,16 @@ static void HandleTestKey(char Key)
   E.EventParam = 0;
   switch (Key)
   {
-    case '1': E.EventType = NEW_PIZZA; E.EventParam = 8000; TestCookMs = 0;
+    case '1': E.EventType = NEW_PIZZA; E.EventParam = 4000; TestCookMs = 0;
               break;
     case '2': if (!CookActive)          // no pizza yet (or strip was
               {                         // cleared): start one first
-                ES_Event_t NewPizza = { NEW_PIZZA, 8000 };
+                ES_Event_t NewPizza = { NEW_PIZZA, 4000 };
                 HandleGameEvent(NewPizza);
                 TestCookMs = 0;
               }
-              TestCookMs += 500;
-              E.EventType  = (TestCookMs >= 12000u) ? COOK_TICK_BURNT // as OvenSM
+              TestCookMs += 250;
+              E.EventType  = (TestCookMs >= 6000u) ? COOK_TICK_BURNT  // as OvenSM
                                                     : COOK_TICK;
               E.EventParam = TestCookMs;
               break;

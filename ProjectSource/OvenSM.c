@@ -48,10 +48,10 @@
 #define MIN_COOK_DURATION_MS     1000u    /* StillRaw -> Cooking */
 #define BURNT_THRESHOLD_PERCENT    50u    /* burnt at Target + 50% of Target */
 
-#define MAX_COOK_DISPLAY_S           15u    /* max time available on CookDisplay*/
+#define MAX_COOK_DISPLAY_MS       7500u    /* max time on the NeoPixel cook bar (was 15 s) */
 
-/* Pizza list: target cook times (whole seconds) come in pairs that each add
-   up to 16 s. At GAME_START the pairs are shuffled and each pair's order is
+/* Pizza list: target cook times (tenths of a second) come in pairs that
+   each add up to 8 s (halved from 16 s to speed the game up). At GAME_START the pairs are shuffled and each pair's order is
    flipped at random, so every game gets the same pizzas in a different
    order, and after every 2nd pizza every team has had the same total cook
    time. 5 pairs = 10 pizzas, more than a 60 s game can use. */
@@ -99,12 +99,12 @@ static uint16_t CookScore;          /* points for the current pizza */
 
 static bool     RandomSeeded = false;
 
-/* Each pair sums to 16 s */
+/* Each pair sums to 8 s, in tenths of a second: 3+5, 3.5+4.5, 4+4 s */
 static const uint8_t PizzaPairs[NUM_PIZZA_PAIRS][2] = 
     {
-        { 6, 10 }, { 7, 9 }, { 8, 8 }, { 6, 10 }, { 7, 9 }
+        { 30, 50 }, { 35, 45 }, { 40, 40 }, { 30, 50 }, { 35, 45 }
     };
-static uint8_t PizzaList[PIZZA_LIST_LEN];   /* this game's targets, seconds */
+static uint8_t PizzaList[PIZZA_LIST_LEN];   /* this game's targets, 0.1 s */
 static uint8_t PizzaIndex = 0;                  /* next entry to use */
  
 /*------------------------------ Module Code ------------------------------*/
@@ -414,7 +414,7 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
             {
                 PostCookTick(COOK_TICK_BURNT);
 
-                if (CurrCookDuration < MAX_COOK_DISPLAY_S * 1000u)  
+                if (CurrCookDuration < MAX_COOK_DISPLAY_MS)  
                 {
                     AdvanceCookTick();
                 }    
@@ -500,14 +500,14 @@ static void GeneratePizzaList(void)
 }
 
 static void CreateNewPizza(void)
-/* Pick a new target cook time (whole seconds, so it lands on one LED) and
+/* Pick a new target cook time (from the pizza list, 0.1 s units) and
    show it: blue goal LED on the strip, cook single LED on. */
 {
     if (PizzaIndex >= PIZZA_LIST_LEN)
     {
         GeneratePizzaList();   /* only if a team somehow uses all 10 */
     }
-    TargetCookTime = (uint16_t)PizzaList[PizzaIndex] * 1000u;
+    TargetCookTime = (uint16_t)PizzaList[PizzaIndex] * 100u;
     PizzaIndex++;
     BurntTime = TargetCookTime + (uint16_t)((uint32_t)TargetCookTime * BURNT_THRESHOLD_PERCENT / 100u);
 }
