@@ -86,10 +86,10 @@
 // ---- Bar positions on the strip: TUNE THESE ----
 // Pixel numbers count from 0 at the DIN end; START and END are both lit
 // (inclusive). The two bars must not overlap and END must be < NUM_PIXELS.
-#define PIXEL_COOK_START      2u     // pixels 0-1 stay dark
-#define PIXEL_COOK_END        44u
-#define PIXEL_CUT_START       45u
-#define PIXEL_CUT_END         89u
+#define PIXEL_COOK_START      50u    //
+#define PIXEL_COOK_END        63u
+#define PIXEL_CUT_START       75u
+#define PIXEL_CUT_END         82u
 
 // Cook bar: the whole bar spans MAX_COOK_DISPLAY_MS, however long it is
 #define COOK_FIRST_PIXEL      PIXEL_COOK_START
@@ -138,7 +138,8 @@ static void DrawCookBar(void);
 static void DrawCutBar(void);
 static bool HandleGameEvent(ES_Event_t ThisEvent);
 #ifdef NEOPIXEL_TEST_KEYS
-static void HandleTestKey(char Key);
+static void HandleTestKey(char Key);                     
+static bool HandlePixelWalkKey(char Key);
 #endif
 
 /*---------------------------- Module Variables ---------------------------*/
@@ -216,7 +217,11 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
 #ifdef NEOPIXEL_TEST_KEYS
   if (ES_NEW_KEY == ThisEvent.EventType)
   {
-    HandleTestKey((char)ThisEvent.EventParam);
+      // 'c' / 's' are the pixel walk, everything else the digit test keys
+    if (!HandlePixelWalkKey((char)ThisEvent.EventParam))
+    {
+      HandleTestKey((char)ThisEvent.EventParam);
+    }
     return ReturnEvent;
   }
 #endif
@@ -532,5 +537,46 @@ static void HandleTestKey(char Key)
   {
     CurrentState = NPSS_PlayGame;
   }
+}
+
+/* Pixel walk: check which strip pixels the two bars actually cover.
+     c / C  turn off the current cook pixel, light the next one GREEN
+     s / S  turn off the current cut pixel, light the next one BLUE
+   Each walk runs START..END of its bar (inclusive) and wraps back to
+   START. The first press lights START. The pixel index is printed.
+   Returns true if the key was one of these. */
+static bool HandlePixelWalkKey(char Key)
+{
+  static uint8_t CookWalk = PIXEL_COOK_END;   // so the first press -> START
+  static uint8_t CutWalk  = PIXEL_CUT_END;
+
+  switch (Key)
+  {
+    case 'c':
+    case 'C':
+      SetPixel(CookWalk, OFF);
+      CookWalk = (CookWalk >= PIXEL_COOK_END) ? PIXEL_COOK_START
+                                              : (uint8_t)(CookWalk + 1u);
+      SetPixel(CookWalk, GREEN);
+      DB_printf("NeoPixel walk: cook pixel %u (bar %u..%u)\r\n",
+                CookWalk, PIXEL_COOK_START, PIXEL_COOK_END);
+      break;
+
+    case 's':
+    case 'S':
+      SetPixel(CutWalk, OFF);
+      CutWalk = (CutWalk >= PIXEL_CUT_END) ? PIXEL_CUT_START
+                                           : (uint8_t)(CutWalk + 1u);
+      SetPixel(CutWalk, BLUE);
+      DB_printf("NeoPixel walk: cut pixel %u (bar %u..%u)\r\n",
+                CutWalk, PIXEL_CUT_START, PIXEL_CUT_END);
+      break;
+
+    default:
+      return false;
+  }
+
+  ShowStrip();
+  return true;
 }
 #endif

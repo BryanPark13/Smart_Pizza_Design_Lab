@@ -95,11 +95,11 @@ static uint16_t    CurrentPanAngle = 0;   // latest filtered pan angle, in count
 /*----------------------- Module Function Prototypes ----------------------*/
 bool Check4Keystroke(void);
 bool Check4SoundComplete(void);
-bool Check4PanAngle(void);      // AS5600 analog OUT on RB12/AN12 -> SlicerSM
+bool Check4PanAngle(void);      // AS5600 analog OUT on RB12/AN12 -> SlicerSM & GameManagerSM
 bool Check4StartButton(void);   // start button on RA4 -> GameManagerSM
-bool Check4CutButton(void);     // cut button on RB9 -> KnifeSM
+bool Check4CutButton(void);     // cut button on RB9 -> KnifeSM & GameManagerSM
 static bool DebouncedPress(Button_t *pBtn, uint8_t RawLevel);
-bool Check4IRBeam(void);        // IR beam on RA1 -> OvenSM
+bool Check4IRBeam(void);        // IR beam on RA1 -> OvenSM & GameManagerSM
 
 
 
@@ -370,6 +370,7 @@ bool Check4CutButton(void)
     ThisEvent.EventType  = CUT_BTN_PRESS;
     ThisEvent.EventParam = 0;
     PostToKnifeSM(ThisEvent);
+    PostToGameManagerSM(ThisEvent);
 #ifdef BTN_DEBUG
     DB_printf("CutBtn: -> CUT_BTN_PRESS to KnifeSM\r\n");
 #endif
@@ -529,6 +530,7 @@ bool Check4IRBeam(void)
                                                        : COOK_PAN_OUT;
   ThisEvent.EventParam = 0;
   PostToOvenSM(ThisEvent);
+  PostToGameManagerSM(ThisEvent);
 #ifdef IR_DEBUG
   DB_printf("IRBeam: %s\r\n", (CurrentState == BEAM_BROKEN)
             ? "BROKEN -> COOK_PAN_IN" : "present -> COOK_PAN_OUT");

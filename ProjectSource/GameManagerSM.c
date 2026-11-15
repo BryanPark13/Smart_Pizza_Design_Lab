@@ -76,6 +76,10 @@ static void EnterCountdown(void);
 static void EnterPlayGame(void);
 static void EnterGameOver(bool DispenseTreat);
 
+#ifdef GM_DEBUG
+static const char *ActivityName(ES_EventType_t Type);
+#endif
+
 /*---------------------------- Module Variables ---------------------------*/
 static GameManagerSMState_t CurrentState;
 static uint8_t MyPriority;
@@ -266,6 +270,9 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
             }
             else if (IsPlayerActivity(ThisEvent.EventType))  //User input resets inactivity timer
             {
+                #ifdef GM_DEBUG
+                DB_printf("GameManagerSM: %s, reset inactivity timer\r\n", ActivityName(ThisEvent.EventType));
+                #endif
                 ES_Timer_InitTimer(INACTIVITY_TIMER, INACTIVITY_TIME);
             }
         }
@@ -355,6 +362,17 @@ static bool IsPlayerActivity(ES_EventType_t Type)
             (Type == CUT_BTN_PRESS) || (Type == CUT_PAN_MOVED));
 }
 
+static const char *ActivityName(ES_EventType_t Type)
+{
+    switch (Type)
+    {
+        case COOK_PAN_IN:   return "COOK_PAN_IN";
+        case COOK_PAN_OUT:  return "COOK_PAN_OUT";
+        case CUT_BTN_PRESS: return "CUT_BTN_PRESS";
+        case CUT_PAN_MOVED: return "CUT_PAN_MOVED";
+        default:            return "?";
+    }
+}
 
 static void AddToTotalScore(uint16_t Points)
 {
