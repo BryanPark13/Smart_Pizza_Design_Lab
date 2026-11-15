@@ -30,9 +30,8 @@
 /*----------------------------- Module Defines ----------------------------*/
 
 //Use keypress to simulate events received, for debugging
-#define KNIFE_TEST_KEYS
+// #define KNIFE_TEST_KEYS
 // #define KNIFE_DEBUG
-
 
 // ---- Servo calibration: pulse widths at the ends of its travel
 // ---- (check your servo's datasheet; 500-2500 us for 0-180 deg is common,
@@ -55,12 +54,6 @@
 #define KNIFE_RISE_STEP_MS       1     // ms between rise steps
 
 #define KNIFE_BOTTOM_DWELL_MS    500
-
-// ---- Abort a drop only if the pan turns this far from where the drop
-// ---- started. Must be well above the pan checker's 6-count deadband so
-// ---- sensor noise / servo current spikes don't abort the cut.
-#define KNIFE_ABORT_COUNTS       18     // ADC counts (~6.3 deg)
-#define PAN_COUNTS_PER_TURN      1024   // 10-bit ADC = 360 deg
  
  
 // ---- PWM hardware hookup
@@ -78,7 +71,6 @@ static void WriteKnifeServo(uint16_t PulseWidth_us);
 static bool StepToward(uint16_t Target_us, uint16_t StepSize_us);
 static void StartRising(void);
 static void PostCutComplete(uint16_t CutAngle);
-static bool PanMovedTooFar(uint16_t PanAngle);
 
 
 
@@ -91,7 +83,6 @@ static KnifeSMState_t CurrentState;
 static uint8_t MyPriority;
 
 static uint16_t CurrentPulse_us;   // where the servo is right now
-static uint16_t DropStartAngle;    // pan angle (counts) when the drop began
  
 
 /*------------------------------ Module Code ------------------------------*/
@@ -203,7 +194,6 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
                 DB_printf("KnifeSM: received CUT_BTN_PRESS, state KnifeFullyUp -> KnifeDropping\r\n");
                 #endif
 
-                DropStartAngle = QueryPanAngle();   // reference for abort check
                 TakeKnifeDropStep();
                 ES_Timer_InitTimer(KNIFE_STEP_TIMER, KNIFE_DROP_STEP_MS);
                 CurrentState = KnifeDropping;
@@ -243,16 +233,10 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
  
                 case CUT_PAN_MOVED:
                 {
-                    // Use QueryPanAngle() rather than EventParam so the 'm'
-                    // test key (which posts no angle) behaves sensibly too
-                    if (PanMovedTooFar(QueryPanAngle()))
-                    {
-                        #ifdef KNIFE_DEBUG
-                        DB_printf("KnifeSM: pan moved too far during drop, aborting\r\n");
-                        #endif
-                        StartRising();
-                    }
-                    // small moves (noise, servo jiggle) are ignored
+                    #ifdef KNIFE_DEBUG
+                    DB_printf("KnifeSM: received CUT_PAN_MOVED, state KnifeDropping");
+                    #endif
+                    StartRising();
                 }
                 break;
  
@@ -378,17 +362,6 @@ static void PostCutComplete(uint16_t CutAngle)
  
     CutEvent.EventParam = 0;
     PostToSoundService(CutEvent);
-}
-
-/* True if the pan has turned more than KNIFE_ABORT_COUNTS from where it was
-   when the drop started. Wrap-aware, so 1020 -> 4 counts as an 8-count move. */
-static bool PanMovedTooFar(uint16_t PanAngle)
-{
-    int16_t Delta = (int16_t)PanAngle - (int16_t)DropStartAngle;
-    if (Delta >  PAN_COUNTS_PER_TURN / 2) { Delta -= PAN_COUNTS_PER_TURN; }
-    if (Delta < -PAN_COUNTS_PER_TURN / 2) { Delta += PAN_COUNTS_PER_TURN; }
-    if (Delta < 0) { Delta = -Delta; }
-    return (Delta > KNIFE_ABORT_COUNTS);
 }
 
 /* Move CurrentPulse_us one step toward Target_us without overshooting,
