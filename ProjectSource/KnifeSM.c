@@ -27,6 +27,7 @@
 #include "SoundService.h"
 #include "PWM_PIC32.h"
 #include "EventCheckers.h"
+#include "CutSingleLEDService.h"
 /*----------------------------- Module Defines ----------------------------*/
 
 //Use keypress to simulate events received, for debugging
@@ -71,6 +72,7 @@ static void WriteKnifeServo(uint16_t PulseWidth_us);
 static bool StepToward(uint16_t Target_us, uint16_t StepSize_us);
 static void StartRising(void);
 static void PostCutComplete(uint16_t CutAngle);
+static void PostKnifeMotion(ES_EventType_t MotionEvent);
 
 
 
@@ -196,6 +198,7 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
 
                 TakeKnifeDropStep();
                 ES_Timer_InitTimer(KNIFE_STEP_TIMER, KNIFE_DROP_STEP_MS);
+                PostKnifeMotion(KNIFE_MOVING);     // cut LED on
                 CurrentState = KnifeDropping;
             }
         }
@@ -281,6 +284,7 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
                     #ifdef KNIFE_DEBUG
                     DB_printf("KnifeSM: state KnifeRising -> KnifeFullyUp\r\n");
                     #endif
+                    PostKnifeMotion(KNIFE_STOPPED);   // cut LED off
                     CurrentState = KnifeFullyUp;
                 }
             }
@@ -326,6 +330,7 @@ static void StartRising(void)
             DB_printf("KnifeSM: state KnifeRising -> KnifeFullyUp\r\n");
         #endif
         // already at the top (e.g. aborted on the very first drop step)
+        PostKnifeMotion(KNIFE_STOPPED);
         CurrentState = KnifeFullyUp;
     }
     else
@@ -334,8 +339,19 @@ static void StartRising(void)
             DB_printf("KnifeSM: -> KnifeRising\r\n");
         #endif
         ES_Timer_InitTimer(KNIFE_STEP_TIMER, KNIFE_RISE_STEP_MS);
+        PostKnifeMotion(KNIFE_MOVING);   // e.g. rising after a GAME_OVER
         CurrentState = KnifeRising;
     }
+}
+
+/* Tell CutSingleLEDService the knife started (KNIFE_MOVING) or finished
+   (KNIFE_STOPPED) moving, so the cut LED is lit only while it moves. */
+static void PostKnifeMotion(ES_EventType_t MotionEvent)
+{
+    ES_Event_t MotionEventToPost;
+    MotionEventToPost.EventType  = MotionEvent;
+    MotionEventToPost.EventParam = 0;
+    PostToCutSingleLEDService(MotionEventToPost);
 }
 
 /* One step toward fully down. Returns true when the bottom is reached. */

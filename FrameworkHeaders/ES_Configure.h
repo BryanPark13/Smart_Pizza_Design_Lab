@@ -307,6 +307,8 @@ typedef enum
   KNIFE_REACH_TOP,
   KNIFE_REACH_BOTTOM,
   CUT_COMPLETE,
+  KNIFE_MOVING,     // to CutSingleLEDService: knife left the top
+  KNIFE_STOPPED,    // to CutSingleLEDService: knife back at the top
 
   /*****************GameDisplayService Events*******************/
   UPDATE_DISPLAY,
