@@ -44,6 +44,7 @@ static void FinishUpdatePass(void);
 static uint8_t          MyPriority;
 static LEDMatrixState_t CurrentState;
 static bool             UpdatePending;
+static bool             Refreshing;   // re-sending control regs before rows
 
 /*------------------------------ Module Code ------------------------------*/
 
@@ -59,6 +60,7 @@ bool InitLEDMatrixService(uint8_t Priority)
 
   MyPriority    = Priority;
   UpdatePending = false;
+  Refreshing    = false;
 
   InitDisplaySPI();
 
@@ -130,7 +132,16 @@ ES_Event_t RunLEDMatrixService(ES_Event_t ThisEvent)
     {
       if (ThisEvent.EventType == DM_UPDATE_STEP)
       {
-        if (true == DM_TakeDisplayUpdateStep())
+        if (Refreshing)
+        {
+          // Repair any noise-corrupted control registers first
+          if (true == DM_TakeRefreshStep())
+          {
+            Refreshing = false;
+          }
+          PostSelf(DM_UPDATE_STEP);
+        }
+        else if (true == DM_TakeDisplayUpdateStep())
         {
           FinishUpdatePass();       // all 8 rows sent
         }
@@ -170,6 +181,7 @@ LEDMatrixState_t QueryLEDMatrixService(void)
 static void StartUpdatePass(void)
 {
   CurrentState = LEDM_Updating;
+  Refreshing   = true;
   PostSelf(DM_UPDATE_STEP);
 }
 
@@ -179,6 +191,7 @@ static void FinishUpdatePass(void)
   {
     // Newer buffer contents are waiting: send a fresh full pass
     UpdatePending = false;
+    Refreshing    = true;
     PostSelf(DM_UPDATE_STEP);     // stay in LEDM_Updating
   }
   else

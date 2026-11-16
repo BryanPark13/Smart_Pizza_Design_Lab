@@ -94,6 +94,20 @@ Example
 ****************************************************************************/
 bool DM_TakeDisplayUpdateStep( void );
 
+/****************************************************************************
+ Function
+  DM_TakeRefreshStep
+ Parameter
+  None
+ Returns
+  bool: true when all control registers have been re-sent; false otherwise
+ Description
+  Re-writes the MAX7219 control registers (display test off, decode off,
+  scan all digits, brightness, out of shutdown), one register per call, to
+  undo corruption from electrical noise without a reset.
+****************************************************************************/
+bool DM_TakeRefreshStep( void );
+
 
 /****************************************************************************
  Function

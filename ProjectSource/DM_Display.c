@@ -28,6 +28,7 @@
 #define DM_DISABLE_CODEB  0x0900
 #define DM_ENABLE_SCAN    0x0B07
 #define DM_SET_BRIGHT     0x0A00
+#define DM_DISPLAY_TEST_OFF 0x0F00
 
 /*------------------------------ Module Types -----------------------------*/
 // this union definition assumes that the display is made up of 4 modules
@@ -187,6 +188,41 @@ bool DM_TakeInitDisplayStep( void )
       break;
     }
     
+    return ReturnVal;
+}
+
+/****************************************************************************
+ Function
+  DM_TakeRefreshStep
+
+ Description
+  Re-writes one MAX7219 control register (to all 4 modules) per call.
+  Noise on CLK/DIN or a supply dip can corrupt these registers (shutdown,
+  scan limit, decode, intensity, display test); since the row updates
+  never touch them, the display would stay wrong until a reset. Running
+  this before every update pass repairs any corruption within one pass.
+  Rewriting a register with its current value causes no flicker.
+  Returns true after the last register has been sent.
+****************************************************************************/
+bool DM_TakeRefreshStep( void )
+{
+    static const uint16_t RefreshCmds[] = {
+        DM_DISPLAY_TEST_OFF,   // never set by init; all LEDs on if corrupted
+        DM_DISABLE_CODEB,
+        DM_ENABLE_SCAN,
+        DM_SET_BRIGHT,
+        DM_END_SHUTDOWN
+    };
+    static uint8_t WhichCmd = 0;
+    bool ReturnVal = false;
+
+    sendCmd(RefreshCmds[WhichCmd]);
+    WhichCmd++;
+    if (WhichCmd >= (sizeof(RefreshCmds) / sizeof(RefreshCmds[0])))
+    {
+        WhichCmd  = 0;
+        ReturnVal = true;
+    }
     return ReturnVal;
 }
 
