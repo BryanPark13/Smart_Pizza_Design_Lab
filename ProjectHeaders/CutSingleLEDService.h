@@ -16,7 +16,7 @@
 // State definitions for use with the query function
 typedef enum
 {
-  CutLED_InitPState, CutLED_Off, CutLED_On, CutLED_Blink
+  CutLED_InitPState, CutLED_Off, CutLED_On
 }CutSingleLEDServiceState_t;
 
 // Public Function Prototypes

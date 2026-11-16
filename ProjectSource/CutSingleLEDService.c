@@ -2,7 +2,10 @@
  Module
    CutSingleLEDService.c
 
- Notes
+ Description
+   Cut LED on RB3. Lit only while the knife servo is moving: on at
+   KNIFE_MOVING (knife leaves the top), off at KNIFE_STOPPED (knife is back
+   at the top) or GAME_OVER. Both motion events come from KnifeSM.
 
  History
  When           Who     What/Why
@@ -31,7 +34,6 @@
 #define LED_ON_LEVEL      1u
 #define LED_OFF_LEVEL     (1u - LED_ON_LEVEL)
  
-#define BLINK_HALF_PERIOD_MS  250u    /* on 250 ms, off 250 ms = 2 Hz blink */
 
 /*---------------------------- Module Functions ---------------------------*/
 /* prototypes for private functions for this machine.They should be functions
@@ -50,7 +52,7 @@ static CutSingleLEDServiceState_t CurrentState;
 // with the introduction of Gen2, we need a module level Priority var as well
 static uint8_t MyPriority;
 
-static bool LEDState;    /* current LED level, so the blink can toggle it */
+static bool LEDState;    /* current LED level */
 
 /*------------------------------ Module Code ------------------------------*/
 
@@ -70,10 +72,9 @@ bool InitCutSingleLEDService(uint8_t Priority)
     
     #ifdef CUT_LED_TEST_KEYS
     DB_printf("CutSingleLEDService: Keypress to simulate events received, for debugging\r\n");
-    DB_printf("q for SLICER_READY \r\n");
-    DB_printf("w for FINAL_CUT_MADE \r\n");
-    DB_printf("e for PIZZA_CUT_DONE \r\n");
-    DB_printf("r for GAME_OVER \r\n");
+    DB_printf("q for KNIFE_MOVING\r\n");
+    DB_printf("w for KNIFE_STOPPED\r\n");
+    DB_printf("r for GAME_OVER\r\n");
     #endif  // CUT_LED_TEST_KEYS
 
     ThisEvent.EventType = ES_INIT;
@@ -115,19 +116,14 @@ ES_Event_t RunCutSingleLEDService(ES_Event_t ThisEvent)
         DB_printf("ES_NEW_KEY received with -> %c <- in CutSingleLEDService \r\n",
             (char)ThisEvent.EventParam);
  
-        if (ThisEvent.EventParam == 'q')   // q for SLICER_READY
+        if (ThisEvent.EventParam == 'q')   // q for KNIFE_MOVING
         {
-            NewEventToPost.EventType = SLICER_READY;
+            NewEventToPost.EventType = KNIFE_MOVING;
             PostToCutSingleLEDService(NewEventToPost);
         }
-        if (ThisEvent.EventParam == 'w')   // w for FINAL_CUT_MADE
+        if (ThisEvent.EventParam == 'w')   // w for KNIFE_STOPPED
         {
-            NewEventToPost.EventType = FINAL_CUT_MADE;
-            PostToCutSingleLEDService(NewEventToPost);
-        }
-        if (ThisEvent.EventParam == 'e')   // e for PIZZA_CUT_DONE
-        {
-            NewEventToPost.EventType = PIZZA_CUT_DONE;
+            NewEventToPost.EventType = KNIFE_STOPPED;
             PostToCutSingleLEDService(NewEventToPost);
         }
         if (ThisEvent.EventParam == 'r')   // r for GAME_OVER
@@ -139,13 +135,12 @@ ES_Event_t RunCutSingleLEDService(ES_Event_t ThisEvent)
     }
     #endif  // CUT_LED_TEST_KEYS
 
-    /* GAME_OVER: from any state, stop blinking and go back to CutLED_Off */
+    /* GAME_OVER: from any state, LED off */
     if ((ThisEvent.EventType == GAME_OVER) && (CurrentState != CutLED_InitPState))
     {
         #ifdef CUT_LED_DEBUG
             DB_printf("CutSingleLEDService: GAME_OVER -> CutLED_Off\r\n");
         #endif
-        ES_Timer_StopTimer(CUT_LED_BLINK_TIMER);
         SetCutLED(false);
         CurrentState = CutLED_Off;
         return ReturnEvent;
@@ -161,58 +156,33 @@ ES_Event_t RunCutSingleLEDService(ES_Event_t ThisEvent)
                 #ifdef CUT_LED_DEBUG
                     DB_printf("CutSingleLEDService: state CutLED_InitPState -> CutLED_Off\r\n");
                 #endif
-                CurrentState = CutLED_Off; // Replace with the actual next state
+                CurrentState = CutLED_Off;
             }
         }
         break;
 
         case CutLED_Off:
         {
-            if (ThisEvent.EventType == SLICER_READY)
+            if (ThisEvent.EventType == KNIFE_MOVING)    // from KnifeSM
             {
                 #ifdef CUT_LED_DEBUG
-                    DB_printf("CutSingleLEDService: SLICER_READY, state CutLED_Off -> CutLED_On\r\n");
+                    DB_printf("CutSingleLEDService: KNIFE_MOVING, state CutLED_Off -> CutLED_On\r\n");
                 #endif
                 SetCutLED(true);
                 CurrentState = CutLED_On;
             }
         }
-        // Handle events for this state
         break;
 
         case CutLED_On:
         {
-             if (ThisEvent.EventType == FINAL_CUT_MADE)
-            {   
-                #ifdef CUT_LED_DEBUG
-                    DB_printf("CutSingleLEDService: FINAL_CUT_MADE, state CutLED_On -> CutLED_Blink\r\n");
-                #endif
-                SetCutLED(true);
-                ES_Timer_InitTimer(CUT_LED_BLINK_TIMER, BLINK_HALF_PERIOD_MS);
-                CurrentState = CutLED_Blink;
-            }
-        }
-        break;
-
-        case CutLED_Blink:
-        {
-            if (ThisEvent.EventType == PIZZA_CUT_DONE)
+            if (ThisEvent.EventType == KNIFE_STOPPED)   // from KnifeSM
             {
                 #ifdef CUT_LED_DEBUG
-                    DB_printf("CutSingleLEDService: PIZZA_CUT_DONE, state CutLED_Blink -> CutLED_Off\r\n");
+                    DB_printf("CutSingleLEDService: KNIFE_STOPPED, state CutLED_On -> CutLED_Off\r\n");
                 #endif
-                ES_Timer_StopTimer(CUT_LED_BLINK_TIMER);
                 SetCutLED(false);
                 CurrentState = CutLED_Off;
-            }
-            else if ((ThisEvent.EventType == ES_TIMEOUT) &&
-                (ThisEvent.EventParam == CUT_LED_BLINK_TIMER))
-            {
-                #ifdef CUT_LED_DEBUG
-                    DB_printf("CutSingleLEDService: Blinking %d to %d\r\n", LEDState, !LEDState);
-                #endif
-                SetCutLED(!LEDState);
-                ES_Timer_InitTimer(CUT_LED_BLINK_TIMER, BLINK_HALF_PERIOD_MS);
             }
         }
         break;
