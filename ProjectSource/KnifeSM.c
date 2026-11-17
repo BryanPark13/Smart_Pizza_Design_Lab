@@ -80,6 +80,7 @@ static bool StepToward(uint16_t Target_us, uint16_t StepSize_us);
 static void StartRising(void);
 static void PostCutComplete(uint16_t CutAngle);
 static void PostKnifeMotion(ES_EventType_t MotionEvent);
+static bool IsPizzaReadyToCut(void);
 
 
 
@@ -198,7 +199,15 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
         /********************************************************************/
         case KnifeFullyUp:
         {
-             if (ThisEvent.EventType == CUT_BTN_PRESS)
+             if ((ThisEvent.EventType == CUT_BTN_PRESS) && !IsPizzaReadyToCut())
+            {
+                // no cooked pizza on the slicer (welcome screen, between
+                // pizzas, final-cut hold, game over): knife stays up
+                #ifdef KNIFE_DEBUG
+                DB_printf("KnifeSM: CUT_BTN_PRESS ignored, no pizza ready to cut\r\n");
+                #endif
+            }
+            else if (ThisEvent.EventType == CUT_BTN_PRESS)
             {
                 #ifdef KNIFE_DEBUG
                 DB_printf("KnifeSM: received CUT_BTN_PRESS, state KnifeFullyUp -> KnifeDropping\r\n");
@@ -361,6 +370,17 @@ static void StartRising(void)
         PostKnifeMotion(KNIFE_MOVING);   // e.g. rising after a GAME_OVER
         CurrentState = KnifeRising;
     }
+}
+
+/* True while SlicerSM has a cooked pizza waiting for more cuts: from
+   SLICER_READY (state NoCut) until the final cut (state FinalCut). False in
+   SlicerIdle (welcome, no cooked pizza yet, after GAME_OVER), SlicerPrepare
+   and the FinalCut hold. */
+static bool IsPizzaReadyToCut(void)
+{
+    SlicerSMState_t SlicerState = QuerySlicerSM();
+    return ((SlicerState == NoCut)  || (SlicerState == OneCut) ||
+            (SlicerState == TwoCut) || (SlicerState == ThreeCut));
 }
 
 /* Tell CutSingleLEDService the knife started (KNIFE_MOVING) or finished
