@@ -388,7 +388,7 @@ typedef enum
 #define TIMER10_RESP_FUNC PostToTreatServoService
 #define TIMER11_RESP_FUNC PostToKnifeSM
 #define TIMER12_RESP_FUNC PostToSlicerSM
-#define TIMER13_RESP_FUNC TIMER_UNUSED
+#define TIMER13_RESP_FUNC PostToNeoPixelStripService
 #define TIMER14_RESP_FUNC TIMER_UNUSED
 #define TIMER15_RESP_FUNC TIMER_UNUSED
 
@@ -412,5 +412,6 @@ typedef enum
 #define TREAT_SERVO_TIMER    10
 #define KNIFE_STEP_TIMER     11
 #define FINAL_CUT_HOLD_TIMER 12
+#define NEOPIXEL_ANIM_TIMER  13
 
 #endif /* ES_CONFIGURE_H */
