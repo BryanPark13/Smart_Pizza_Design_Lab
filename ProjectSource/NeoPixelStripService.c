@@ -86,10 +86,10 @@
 // ---- Bar positions on the strip: TUNE THESE ----
 // Pixel numbers count from 0 at the DIN end; START and END are both lit
 // (inclusive). The two bars must not overlap and END must be < NUM_PIXELS.
-#define PIXEL_COOK_START      50u    //
-#define PIXEL_COOK_END        63u
-#define PIXEL_CUT_START       75u
-#define PIXEL_CUT_END         82u
+#define PIXEL_COOK_START      1u   
+#define PIXEL_COOK_END        13u
+#define PIXEL_CUT_START       24u
+#define PIXEL_CUT_END         33u
 
 // Cook bar: the whole bar spans MAX_COOK_DISPLAY_MS, however long it is
 #define COOK_FIRST_PIXEL      PIXEL_COOK_START
