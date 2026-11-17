@@ -7,7 +7,7 @@
             "device": "PIC32MX170F256B",
             "imagePath": "./out/CHEF_Project_Code/default.elf",
             "toolProperties": "default-tool-base",
-            "tool": "Simulator",
+            "tool": "Snap",
             "packs": [
                 {
                     "name": "PIC32MX_DFP",
