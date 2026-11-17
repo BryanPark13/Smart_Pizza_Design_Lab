@@ -12,9 +12,10 @@
    Pixels PIXEL_COOK_START..PIXEL_COOK_END (default 2..44): COOK bar
      NEW_PIZZA(target ms)  -> clear, one BLUE pixel at the target time
      COOK_TICK_RAW / COOK_TICK(cook ms) -> GREEN fills from the left
-                              toward the blue pixel (blue stays visible)
-     fill past blue        -> the fill turns RED and keeps growing red;
-                              the blue target pixel stays blue
+                              toward the blue pixel
+     fill reaches blue     -> the blue pixel turns GREEN
+     fill past blue        -> the whole fill, target included, turns RED
+                              and keeps growing red
      NO_PIZZA              -> cook bar off
      The bar spans MAX_COOK_DISPLAY_MS (15 s); with 43 pixels one pixel
      is ~0.35 s, and it scales if the bar is resized.
@@ -23,12 +24,14 @@
      SLICER_READY(N)       -> clear, block N lit BLUE (N = TargetCuts, 2..4)
      ONE_CUT..FOUR_CUT     -> k cuts done: blocks 1..k GREEN, creeping
                               toward the blue block
-     more cuts than N      -> the fill turns RED; the blue block stays blue
+     N cuts                -> the blue block turns GREEN
+     more cuts than N      -> the whole fill, goal block included, turns RED
                               (SlicerSM ends the pizza at N cuts, so this
                               only shows up with the test keys)
      PIZZA_CUT_DONE        -> cut bar off (SlicerSM sends it 3 s after the
                               final cut)
-     The bar is split into CUT_NUM_BLOCKS blocks with a 1-pixel gap.
+     The bar is split into CUT_NUM_BLOCKS blocks sized by CUT_BLOCK_LEN1..4,
+     with CUT_GAP_PIXELS dark pixels only between blocks.
 
    Pixels PIXEL_OVEN_START..PIXEL_OVEN_END (the last 15): OVEN fire
      While OvenSM is cooking (StillRaw / Cooking / Burnt) these flicker
@@ -75,7 +78,7 @@
 
 /*----------------------------- Module Defines ----------------------------*/
 // Uncomment for bench testing from the terminal (see HandleTestKey)
-// #define NEOPIXEL_TEST_KEYS
+#define NEOPIXEL_TEST_KEYS
 // Uncomment to print every event the strip gets (cook ticks excluded)
 // #define NEOPIXEL_DEBUG
 
@@ -109,12 +112,22 @@
 #define COOK_NUM_PIXELS       (PIXEL_COOK_END - PIXEL_COOK_START + 1u)
 #define MAX_COOK_DISPLAY_MS  15000u  // must match MAX_COOK_DISPLAY_S * 1000 in OvenSM
 
-// Cut bar: split into CUT_NUM_BLOCKS equal blocks, 1 dark pixel after each
+// Cut bar: one block per cut, sizes set by hand (TUNE CUT_BLOCK_LENx),
+// with CUT_GAP_PIXELS dark pixels only BETWEEN blocks. Blocks start at
+// PIXEL_CUT_START; the sizes plus gaps must fit in the bar.
+// Now 3,2,3,2 with no gap = exactly the 10 pixels 24..33:
+//   24 25 26 27 28 29 30 31 32 33
+//    1  1  1  2  2  3  3  3  4  4
 #define CUT_FIRST_PIXEL       PIXEL_CUT_START
 #define CUT_NUM_PIXELS        (PIXEL_CUT_END - PIXEL_CUT_START + 1u)
 #define CUT_NUM_BLOCKS        4u     // SlicerSM MAX_CUTS (ONE..FOUR_CUT)
-#define CUT_BLOCK_PITCH       (CUT_NUM_PIXELS / CUT_NUM_BLOCKS)
-#define CUT_BLOCK_LEN         (CUT_BLOCK_PITCH - 1u)
+#define CUT_BLOCK_LEN1        3u     // pixels for cut 1
+#define CUT_BLOCK_LEN2        2u     // pixels for cut 2
+#define CUT_BLOCK_LEN3        3u     // pixels for cut 3
+#define CUT_BLOCK_LEN4        2u     // pixels for cut 4
+#define CUT_GAP_PIXELS        0u     // dark pixels between blocks
+#define CUT_USED_PIXELS       (CUT_BLOCK_LEN1 + CUT_BLOCK_LEN2 + CUT_BLOCK_LEN3 + \
+                               CUT_BLOCK_LEN4 + (CUT_NUM_BLOCKS - 1u) * CUT_GAP_PIXELS)
 
 #if (PIXEL_COOK_END < PIXEL_COOK_START) || (PIXEL_CUT_END < PIXEL_CUT_START)
 #error "NeoPixel: a bar END is before its START"
@@ -128,8 +141,11 @@
 #if (PIXEL_OVEN_START <= PIXEL_COOK_END) || (PIXEL_OVEN_START <= PIXEL_CUT_END)
 #error "NeoPixel: oven pixels overlap the cook or cut bar"
 #endif
-#if (CUT_NUM_PIXELS < (2u * CUT_NUM_BLOCKS))
-#error "NeoPixel: cut bar too short, needs at least 2 pixels per block"
+#if (CUT_USED_PIXELS > CUT_NUM_PIXELS)
+#error "NeoPixel: CUT_BLOCK_LEN1..4 plus the gaps don't fit in the cut bar"
+#endif
+#if (CUT_BLOCK_LEN1 == 0) || (CUT_BLOCK_LEN2 == 0) || (CUT_BLOCK_LEN3 == 0) || (CUT_BLOCK_LEN4 == 0)
+#error "NeoPixel: every cut block needs at least 1 pixel"
 #endif
 
 // Brightness: 0..255 per channel. Keep low: 180 LEDs at full white would
@@ -176,6 +192,8 @@ static void FillPixels(uint8_t First, uint8_t Count, Color_t Color);
 static void ClearStrip(void);
 static void DrawCookBar(void);
 static void DrawCutBar(void);
+static uint8_t CutBlockLen(uint8_t Block);
+static uint8_t CutBlockStart(uint8_t Block);
 static bool HandleGameEvent(ES_Event_t ThisEvent);
 static void StartRainbow(void);
 static void StopRainbow(void);
@@ -631,8 +649,10 @@ static Color_t HeatToColor(uint8_t Heat)
   return C;
 }
 
-/* Cook bar: fill up to the elapsed time (green, red once past the target),
-   blue target always on top. */
+/* Cook bar: fill up to the elapsed time.
+     before the target : green fill, blue target pixel ahead of it
+     reaching target   : the blue pixel turns green (whole fill green)
+     past the target   : the whole fill, target included, turns red */
 static void DrawCookBar(void)
 {
   FillPixels(COOK_FIRST_PIXEL, COOK_NUM_PIXELS, OFF);
@@ -658,18 +678,25 @@ static void DrawCookBar(void)
     Target = COOK_NUM_PIXELS;
   }
 
-  // Display rule: once the fill passes the blue target, the whole fill
-  // turns red and keeps growing red; the blue target stays blue. (OvenSM
-  // only scores it burnt at 1.5x target.)
+  // The target pixel is the last one lit at exactly the target time.
+  // (OvenSM only scores it burnt at 1.5x target; the bar goes red as soon
+  // as the fill passes the target.)
   Color_t FillColor = ((Filled > Target) || CookBurnt) ? RED : GREEN;
 
   FillPixels(COOK_FIRST_PIXEL, (uint8_t)Filled, FillColor);
-  // the target pixel is the last one lit at exactly the target time
-  SetPixel(COOK_FIRST_PIXEL + (uint8_t)Target - 1u, BLUE);
+  if (Filled < Target)
+  {
+    // not there yet: show where the target is
+    SetPixel(COOK_FIRST_PIXEL + (uint8_t)Target - 1u, BLUE);
+  }
+  // Filled == Target: the fill covers the target pixel, all green
+  // Filled >  Target: the fill covers it too, all red
 }
 
-/* Cut bar: one block per cut done (green, red once past the goal),
-   blue goal block always on top. Same rule as the cook bar. */
+/* Cut bar: one block per cut done. Same rule as the cook bar:
+     fewer cuts than the goal : green fill, blue goal block ahead of it
+     goal reached             : the blue block turns green (all green)
+     more cuts than the goal  : the whole fill, goal block included, red */
 static void DrawCutBar(void)
 {
   uint8_t Block;
@@ -685,13 +712,45 @@ static void DrawCutBar(void)
   Filled    = (CutsDone > CUT_NUM_BLOCKS) ? CUT_NUM_BLOCKS : CutsDone;
   FillColor = (CutsDone > CutsNeeded) ? RED : GREEN;
 
-  for (Block = 0; Block < Filled; Block++)
+  // Cuts done fill as one solid run from the start of the bar through the
+  // end of the last cut block: the gaps between cut blocks are lit too.
+  // Gaps only show between blocks that are not cut yet.
+  if (Filled > 0u)
   {
-    FillPixels(CUT_FIRST_PIXEL + Block * CUT_BLOCK_PITCH, CUT_BLOCK_LEN,
+    Block = Filled - 1u;
+    FillPixels(CUT_FIRST_PIXEL,
+               (uint8_t)(CutBlockStart(Block) + CutBlockLen(Block) -
+                         CUT_FIRST_PIXEL),
                FillColor);
   }
-  FillPixels(CUT_FIRST_PIXEL + (CutsNeeded - 1u) * CUT_BLOCK_PITCH,
-             CUT_BLOCK_LEN, BLUE);
+  if (CutsDone < CutsNeeded)
+  {
+    // goal not reached yet: show the goal block
+    FillPixels(CutBlockStart(CutsNeeded - 1u), CutBlockLen(CutsNeeded - 1u),
+               BLUE);
+  }
+}
+
+static const uint8_t CutBlockLens[CUT_NUM_BLOCKS] =
+  { CUT_BLOCK_LEN1, CUT_BLOCK_LEN2, CUT_BLOCK_LEN3, CUT_BLOCK_LEN4 };
+
+/* Length of cut block Block (0..CUT_NUM_BLOCKS-1), from the table */
+static uint8_t CutBlockLen(uint8_t Block)
+{
+  return CutBlockLens[Block];
+}
+
+/* First pixel of cut block Block: all earlier blocks plus one gap after
+   each, so the gaps sit only between blocks. */
+static uint8_t CutBlockStart(uint8_t Block)
+{
+  uint8_t Start = CUT_FIRST_PIXEL;
+  uint8_t b;
+  for (b = 0; b < Block; b++)
+  {
+    Start = (uint8_t)(Start + CutBlockLens[b] + CUT_GAP_PIXELS);
+  }
+  return Start;
 }
 
 static void SetPixel(uint8_t Index, Color_t Color)
