@@ -16,7 +16,8 @@
 // State definitions for use with the query function
 typedef enum
 {
-  TreatServo_InitPState, TreatServoIdle, TreatServoDispensing, TreatServoReturning
+  TreatServo_InitPState, TreatServoIdle, TreatServoDispensing, TreatServoHoldingOut,
+  TreatServoReturning
 }TreatServoServiceState_t;
 
 // Public Function Prototypes

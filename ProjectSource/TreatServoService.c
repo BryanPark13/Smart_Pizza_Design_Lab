@@ -4,7 +4,8 @@
 
  Description
    Drives the treat-dispenser servo (MG90S) on RB5 / pin 14.
-   On DISPENSE_TREAT: swing +150 deg, wait, swing -150 deg back home.
+   On DISPENSE_TREAT: ramp +150 deg out, hold, ramp -150 deg back home.
+   Speed is set by the OUT_/RETURN_STEP_US and _STEP_MS defines.
 
    Hardware: RB5 -> OC2 (PPS), OC2 time base = Timer2 (PWM_PIC32 default)
    Timer2/3 run at PBCLK/8 = 2.5 MHz -> 0.4 us per tick, 20 ms period.
@@ -29,7 +30,7 @@
 
 /*----------------------------- Module Defines ----------------------------*/
 // Uncomment to dispense on key 't' from the terminal (bench testing)
-// #define TREAT_SERVO_TEST_KEYS
+#define TREAT_SERVO_TEST_KEYS
 
 #define SERVO_CHANNEL     2           // OC2 (legal OC2 pins: RA1 RB1 RB5 RB8 RB11)
 
@@ -37,22 +38,36 @@
 
 // MG90S: about 11.1 us per degree (1000 us of pulse ~ 90 deg).
 // Home and Out are centered on 1500 us so neither end hits the hard stop.
-//   Home = 1500 - 75 deg * 11.1 ~  667 us
-//   Out  = 1500 + 75 deg * 11.1 ~ 2333 us   -> 150 deg of travel
+//   Home (back, rest/power-up) = 1500 + 75 deg * 11.1 ~ 2333 us
+//   Out  (forward, dispense)   = 1500 - 75 deg * 11.1 ~  667 us -> 150 deg
 // Tune these two numbers on the real servo if the swing is not 150 deg.
-#define HOME_PULSE_US     667
-#define OUT_PULSE_US      2333
+// Either can be the larger number; the ramp works in both directions.
+// Keep both within ~500..2500 us.
+#define HOME_PULSE_US     2350
+#define OUT_PULSE_US      500
 
-// MG90S is ~0.1 s / 60 deg, so 150 deg takes ~0.25 s. Leave margin.
-#define MOVE_TIME_MS      600         // time allowed for each 150 deg swing
+// ---- SPEED: TUNE THESE ----
+// The pulse is ramped toward the target STEP_US at a time, one step every
+// STEP_MS, instead of jumping there (which runs the servo at full speed).
+// Swing time = (OUT - HOME) / STEP_US * STEP_MS:
+//   1666 us / 10 us * 10 ms ~ 1.7 s each way.
+// Slower: smaller STEP_US or larger STEP_MS. Out and back can differ.
+#define OUT_STEP_US       10          // us of pulse change per step, going out
+#define OUT_STEP_MS       10          // ms between steps, going out
+#define RETURN_STEP_US    10          // us of pulse change per step, coming home
+#define RETURN_STEP_MS    10          // ms between steps, coming home
+
+#define HOLD_OUT_MS       500         // pause at the out position before returning
 
 /*---------------------------- Module Functions ---------------------------*/
 static void SetServoPulseUs(uint16_t PulseUs);
 static void StartDispense(void);
+static bool StepToward(uint16_t TargetUs, uint16_t StepUs);
 
 /*---------------------------- Module Variables ---------------------------*/
 static TreatServoServiceState_t CurrentState;
 static uint8_t MyPriority;
+static uint16_t CurrentPulseUs;     // where the servo is being driven now
 
 /*------------------------------ Module Code ------------------------------*/
 
@@ -101,8 +116,8 @@ ES_Event_t RunTreatServoService(ES_Event_t ThisEvent)
     {
       if (ES_INIT == ThisEvent.EventType)
       {
-        
-        SetServoPulseUs(HOME_PULSE_US);    // park at home on power-up
+        CurrentPulseUs = HOME_PULSE_US;
+        SetServoPulseUs(CurrentPulseUs);   // park at home on power-up
         CurrentState = TreatServoIdle;
       }
     }
@@ -118,27 +133,53 @@ ES_Event_t RunTreatServoService(ES_Event_t ThisEvent)
     }
     break;
 
-    // swinging +150 deg out; DISPENSE_TREAT here is ignored (one treat only)
+    // ramping +150 deg out; DISPENSE_TREAT here is ignored (one treat only)
     case TreatServoDispensing:
     {
       if ((ES_TIMEOUT == ThisEvent.EventType) &&
           (TREAT_SERVO_TIMER == ThisEvent.EventParam))
       {
-        SetServoPulseUs(HOME_PULSE_US);              // swing -150 deg back
-        ES_Timer_InitTimer(TREAT_SERVO_TIMER, MOVE_TIME_MS);
+        if (StepToward(OUT_PULSE_US, OUT_STEP_US))
+        {
+          // reached the out position: hold, then come back
+          ES_Timer_InitTimer(TREAT_SERVO_TIMER, HOLD_OUT_MS);
+          CurrentState = TreatServoHoldingOut;
+        }
+        else
+        {
+          ES_Timer_InitTimer(TREAT_SERVO_TIMER, OUT_STEP_MS);
+        }
+      }
+    }
+    break;
+
+    // paused at the out position
+    case TreatServoHoldingOut:
+    {
+      if ((ES_TIMEOUT == ThisEvent.EventType) &&
+          (TREAT_SERVO_TIMER == ThisEvent.EventParam))
+      {
+        ES_Timer_InitTimer(TREAT_SERVO_TIMER, RETURN_STEP_MS);
         CurrentState = TreatServoReturning;
       }
     }
     break;
 
-    // swinging back home
+    // ramping -150 deg back home
     case TreatServoReturning:
     {
       if ((ES_TIMEOUT == ThisEvent.EventType) &&
           (TREAT_SERVO_TIMER == ThisEvent.EventParam))
       {
-        DB_printf("TreatServo: back home\r\n");
-        CurrentState = TreatServoIdle;
+        if (StepToward(HOME_PULSE_US, RETURN_STEP_US))
+        {
+          DB_printf("TreatServo: back home\r\n");
+          CurrentState = TreatServoIdle;
+        }
+        else
+        {
+          ES_Timer_InitTimer(TREAT_SERVO_TIMER, RETURN_STEP_MS);
+        }
       }
     }
     break;
@@ -164,8 +205,25 @@ TreatServoServiceState_t QueryTreatServoService(void)
 static void StartDispense(void)
 {
   DB_printf("TreatServo: dispensing (+150 deg)\r\n");
-  SetServoPulseUs(OUT_PULSE_US);
-  ES_Timer_InitTimer(TREAT_SERVO_TIMER, MOVE_TIME_MS);
+  ES_Timer_InitTimer(TREAT_SERVO_TIMER, OUT_STEP_MS);   // first ramp step
+}
+
+/* Move CurrentPulseUs one step toward TargetUs without overshooting, write
+   it to the servo, and return true once the target is reached. */
+static bool StepToward(uint16_t TargetUs, uint16_t StepUs)
+{
+  if (CurrentPulseUs < TargetUs)
+  {
+    CurrentPulseUs = ((TargetUs - CurrentPulseUs) <= StepUs)
+                     ? TargetUs : (uint16_t)(CurrentPulseUs + StepUs);
+  }
+  else if (CurrentPulseUs > TargetUs)
+  {
+    CurrentPulseUs = ((CurrentPulseUs - TargetUs) <= StepUs)
+                     ? TargetUs : (uint16_t)(CurrentPulseUs - StepUs);
+  }
+  SetServoPulseUs(CurrentPulseUs);
+  return (CurrentPulseUs == TargetUs);
 }
 
 static void SetServoPulseUs(uint16_t PulseUs)
