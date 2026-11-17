@@ -40,7 +40,12 @@
    WELCOME starts a rainbow scrolling through the visible pixels only
    (cook bar -> cut bar -> oven as one continuous rainbow, hidden pixels
    off; see the RAINBOW_ defines). It stops when GameManagerSM leaves
-   Welcome or the first game event arrives. GAME_OVER clears the strip.
+   Welcome or the first game event arrives.
+
+   GAME_OVER (end of a played game) clears the bars and starts a
+   celebration sparkle on the visible pixels until GameManagerSM leaves
+   GameOver (see the SPARKLE_ defines). An inactivity GAME_OVER (score 0)
+   just leaves the strip dark.
 
  Hardware
    Data in <- RB13 / pin 24 (SDO2 via PPS). SPI2 is used only as a bit
@@ -176,6 +181,21 @@
 #define FIRE_BASE_AT_START    1      // 1: base of the flame at PIXEL_OVEN_START,
                                      // 0: base at PIXEL_OVEN_END
 
+// ---- Game-over celebration sparkle: TUNE THESE ----
+// Random visible pixels flash gold or white and fade out, like fireworks,
+// for the whole GameOver hold. Each gold sparkle varies a little between
+// deep gold and pale yellow so it shimmers.
+#define SPARKLE_FRAME_MS      40u    // ms between frames (~25 fps)
+#define SPARKLE_START_DELAY_MS 1500u // wait after GAME_OVER before sparkling, so
+                                     // the game-over sound and treat servo start
+                                     // first (less load on the shared 5 V)
+#define SPARKLE_NEW_PER_FRAME 2u     // new sparkles started each frame: more = busier
+#define SPARKLE_FADE          215u   // brightness kept per frame, /256: lower = shorter flashes
+#define SPARKLE_WHITE_CHANCE  64u    // chance a sparkle is white, /255 (rest are gold)
+#define SPARKLE_GOLD_G_MIN    120u   // gold green 0..255 at full red: lower = deeper/orange
+#define SPARKLE_GOLD_G_MAX    190u   //   higher = paler yellow (random in between)
+#define SPARKLE_LEVEL         60u    // peak brightness 0..255
+
 /*------------------------------ Module Types -----------------------------*/
 typedef struct
 {
@@ -204,6 +224,9 @@ static void StartFire(void);
 static void StopFire(void);
 static void DrawFireFrame(void);
 static Color_t HeatToColor(uint8_t Heat);
+static uint8_t VisiblePixel(uint8_t k);
+static void StartSparkle(void);
+static void DrawSparkleFrame(void);
 #ifdef NEOPIXEL_TEST_KEYS
 static void HandleTestKey(char Key);                     
 static bool HandlePixelWalkKey(char Key);
@@ -239,6 +262,11 @@ static uint8_t  RainbowOffset;  // hue of pixel 0; wraps at 256
 static bool     FireOn;
 static uint8_t  FireHeat[OVEN_NUM_PIXELS];  // 0 cold .. 255 white hot; [0] = base
 
+// Game-over sparkle state, one entry per visible pixel (cook, cut, oven)
+static bool     SparkleOn;
+static Color_t  SparkleColor[RAINBOW_VISIBLE_PIXELS]; // full-brightness color
+static uint8_t  SparkleBright[RAINBOW_VISIBLE_PIXELS]; // 0 off .. 255 peak
+
 /*------------------------------ Module Code ------------------------------*/
 
 /****************************************************************************
@@ -255,6 +283,7 @@ bool InitNeoPixelStripService(uint8_t Priority)
   CutsNeeded = 0;
   RainbowOn  = false;
   FireOn     = false;
+  SparkleOn  = false;
   ClearStrip();
   ShowStrip();                       // strip may power up with random colors
 
@@ -307,8 +336,8 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
   }
 #endif
 
-  // Animation frame timer: shared by the welcome rainbow and the oven fire
-  // (never both at once: the rainbow ends before any cooking starts)
+  // Animation frame timer: shared by the welcome rainbow, the oven fire and
+  // the game-over sparkle (only one runs at a time)
   if ((ES_TIMEOUT == ThisEvent.EventType) &&
       (NEOPIXEL_ANIM_TIMER == ThisEvent.EventParam))
   {
@@ -336,6 +365,19 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
         StopFire();         // pan came out: oven goes dark
       }
     }
+    else if (SparkleOn)
+    {
+      if (QueryGameManagerSM() == GameOver)
+      {
+        DrawSparkleFrame();
+        ES_Timer_InitTimer(NEOPIXEL_ANIM_TIMER, SPARKLE_FRAME_MS);
+      }
+      else
+      {
+        SparkleOn = false;  // hold is over; WELCOME restarts the rainbow
+        StopRainbow();      // (stops the timer and blanks the strip)
+      }
+    }
     return ReturnEvent;
   }
 
@@ -355,6 +397,7 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
     CookActive = false;
     CutsNeeded = 0;
     FireOn     = false;
+    SparkleOn  = false;
     StopRainbow();          // stops the shared anim timer, clears the strip
     if (CurrentState != NPSS_InitPState)
     {
@@ -365,6 +408,11 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
     {
       StartRainbow();
     }
+    else if (ThisEvent.EventParam > 0u)
+    {
+      StartSparkle();       // a real game ended (score > 0): celebrate
+    }
+    // GAME_OVER with score 0 = inactivity timeout: strip stays dark
     return ReturnEvent;
   }
 
@@ -623,6 +671,80 @@ static void DrawFireFrame(void)
 #else
     Pixels[PIXEL_OVEN_END - i]   = HeatToColor(FireHeat[i]);
 #endif
+  }
+  ShowStrip();
+}
+
+/* Visible pixel k (0..RAINBOW_VISIBLE_PIXELS-1) -> strip index, counting
+   through the cook bar, then the cut bar, then the oven */
+static uint8_t VisiblePixel(uint8_t k)
+{
+  if (k < COOK_NUM_PIXELS)
+  {
+    return (uint8_t)(PIXEL_COOK_START + k);
+  }
+  k = (uint8_t)(k - COOK_NUM_PIXELS);
+  if (k < CUT_NUM_PIXELS)
+  {
+    return (uint8_t)(PIXEL_CUT_START + k);
+  }
+  return (uint8_t)(PIXEL_OVEN_START + (k - CUT_NUM_PIXELS));
+}
+
+/* Game-over celebration: strip stays dark for SPARKLE_START_DELAY_MS, then
+   the first frame starts the sparkle */
+static void StartSparkle(void)
+{
+  uint8_t k;
+  for (k = 0; k < RAINBOW_VISIBLE_PIXELS; k++)
+  {
+    SparkleBright[k] = 0;
+  }
+  SparkleOn = true;
+  ES_Timer_InitTimer(NEOPIXEL_ANIM_TIMER, SPARKLE_START_DELAY_MS);
+}
+
+/* One sparkle frame: every lit sparkle fades a bit, a few random visible
+   pixels flash gold (or white) at full brightness. */
+static void DrawSparkleFrame(void)
+{
+  uint8_t k;
+  uint8_t n;
+
+  // 1) fade
+  for (k = 0; k < RAINBOW_VISIBLE_PIXELS; k++)
+  {
+    SparkleBright[k] = (uint8_t)(((uint16_t)SparkleBright[k] * SPARKLE_FADE) >> 8);
+  }
+
+  // 2) new sparkles
+  for (n = 0; n < SPARKLE_NEW_PER_FRAME; n++)
+  {
+    k = (uint8_t)(rand() % RAINBOW_VISIBLE_PIXELS);
+    if ((uint8_t)(rand() % 256) < SPARKLE_WHITE_CHANCE)
+    {
+      SparkleColor[k].R = SparkleColor[k].G = SparkleColor[k].B = 255u;
+    }
+    else
+    {
+      // gold: full red, some green, no blue
+      SparkleColor[k].R = 255u;
+      SparkleColor[k].G = (uint8_t)(SPARKLE_GOLD_G_MIN +
+                          rand() % (SPARKLE_GOLD_G_MAX - SPARKLE_GOLD_G_MIN + 1u));
+      SparkleColor[k].B = 0u;
+    }
+    SparkleBright[k] = 255u;
+  }
+
+  // 3) draw: color * brightness * SPARKLE_LEVEL
+  for (k = 0; k < RAINBOW_VISIBLE_PIXELS; k++)
+  {
+    uint32_t Scale = (uint32_t)SparkleBright[k] * SPARKLE_LEVEL;   // 0..255*255
+    Color_t  C;
+    C.R = (uint8_t)(((uint32_t)SparkleColor[k].R * Scale) / (255u * 255u));
+    C.G = (uint8_t)(((uint32_t)SparkleColor[k].G * Scale) / (255u * 255u));
+    C.B = (uint8_t)(((uint32_t)SparkleColor[k].B * Scale) / (255u * 255u));
+    Pixels[VisiblePixel(k)] = C;
   }
   ShowStrip();
 }
