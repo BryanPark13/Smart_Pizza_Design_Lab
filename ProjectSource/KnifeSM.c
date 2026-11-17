@@ -32,7 +32,7 @@
 
 //Use keypress to simulate events received, for debugging
 // #define KNIFE_TEST_KEYS
-// #define KNIFE_DEBUG
+#define KNIFE_DEBUG
 
 // ---- Servo calibration: pulse widths at the ends of its travel
 // ---- (check your servo's datasheet; 500-2500 us for 0-180 deg is common,
@@ -55,6 +55,13 @@
 #define KNIFE_RISE_STEP_MS       1     // ms between rise steps
 
 #define KNIFE_BOTTOM_DWELL_MS    500
+
+// ---- Abort a drop only if the pan has really turned since the drop
+// ---- started. CUT_PAN_MOVED fires on every ~2 deg change (sensor noise or
+// ---- the bump from pressing the button), which used to cancel the cut
+// ---- right away. 1024 ADC counts = 360 deg, so 28 counts ~ 10 deg.
+#define KNIFE_ABORT_COUNTS       28
+#define PAN_FULL_TURN_COUNTS     1024
  
  
 // ---- PWM hardware hookup
@@ -85,6 +92,7 @@ static KnifeSMState_t CurrentState;
 static uint8_t MyPriority;
 
 static uint16_t CurrentPulse_us;   // where the servo is right now
+static uint16_t DropStartAngle;    // pan angle (ADC counts) when the drop began
  
 
 /*------------------------------ Module Code ------------------------------*/
@@ -196,6 +204,7 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
                 DB_printf("KnifeSM: received CUT_BTN_PRESS, state KnifeFullyUp -> KnifeDropping\r\n");
                 #endif
 
+                DropStartAngle = QueryPanAngle();
                 TakeKnifeDropStep();
                 ES_Timer_InitTimer(KNIFE_STEP_TIMER, KNIFE_DROP_STEP_MS);
                 PostKnifeMotion(KNIFE_MOVING);     // cut LED on
@@ -234,12 +243,22 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
                 }
                 break;
  
-                case CUT_PAN_MOVED:
+                case CUT_PAN_MOVED:     // param = pan angle, ADC counts
                 {
-                    #ifdef KNIFE_DEBUG
-                    DB_printf("KnifeSM: received CUT_PAN_MOVED, state KnifeDropping");
-                    #endif
-                    StartRising();
+                    // wrap-aware distance from where the drop started
+                    int16_t Moved = (int16_t)ThisEvent.EventParam -
+                                    (int16_t)DropStartAngle;
+                    if (Moved >  PAN_FULL_TURN_COUNTS / 2) { Moved -= PAN_FULL_TURN_COUNTS; }
+                    if (Moved < -PAN_FULL_TURN_COUNTS / 2) { Moved += PAN_FULL_TURN_COUNTS; }
+
+                    if ((Moved > KNIFE_ABORT_COUNTS) || (Moved < -KNIFE_ABORT_COUNTS))
+                    {
+                        #ifdef KNIFE_DEBUG
+                        DB_printf("KnifeSM: pan moved %d counts, abort KnifeDropping\r\n", Moved);
+                        #endif
+                        StartRising();
+                    }
+                    // smaller changes are noise or a bump: keep cutting
                 }
                 break;
  

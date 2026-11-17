@@ -47,7 +47,7 @@
 /*----------------------------- Module Defines ----------------------------*/
 
 // Prints every press/release to the terminal. Comment out once they work.
-// #define BTN_DEBUG
+#define BTN_DEBUG
 
 // Prints every beam change to the terminal. Comment out once it works.
 // #define IR_DEBUG

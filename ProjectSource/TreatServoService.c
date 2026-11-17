@@ -43,8 +43,8 @@
 // Tune these two numbers on the real servo if the swing is not 150 deg.
 // Either can be the larger number; the ramp works in both directions.
 // Keep both within ~500..2500 us.
-#define HOME_PULSE_US     2350
-#define OUT_PULSE_US      500
+#define HOME_PULSE_US     2300
+#define OUT_PULSE_US      600
 
 // ---- SPEED: TUNE THESE ----
 // The pulse is ramped toward the target STEP_US at a time, one step every
@@ -58,6 +58,13 @@
 #define RETURN_STEP_MS    10          // ms between steps, coming home
 
 #define HOLD_OUT_MS       500         // pause at the out position before returning
+
+// After reaching home the servo keeps its pulse this long to settle, then
+// the pulse is stopped so it goes limp and draws ~no current while idle
+// (a stalled, always-holding servo can sag the shared 5 V). DISPENSE_TREAT
+// turns the pulse back on.
+#define SETTLE_HOME_MS    400
+#define LIMP_PULSE_US     0           // 0 = OC output held low, no pulses
 
 /*---------------------------- Module Functions ---------------------------*/
 static void SetServoPulseUs(uint16_t PulseUs);
@@ -118,17 +125,24 @@ ES_Event_t RunTreatServoService(ES_Event_t ThisEvent)
       {
         CurrentPulseUs = HOME_PULSE_US;
         SetServoPulseUs(CurrentPulseUs);   // park at home on power-up
+        ES_Timer_InitTimer(TREAT_SERVO_TIMER, SETTLE_HOME_MS); // then go limp
         CurrentState = TreatServoIdle;
       }
     }
     break;
 
+    // at home; holding until the settle timer runs out, then limp
     case TreatServoIdle:
     {
       if (DISPENSE_TREAT == ThisEvent.EventType)
       {
-        StartDispense();
+        StartDispense();                   // also restarts the pulses
         CurrentState = TreatServoDispensing;
+      }
+      else if ((ES_TIMEOUT == ThisEvent.EventType) &&
+               (TREAT_SERVO_TIMER == ThisEvent.EventParam))
+      {
+        SetServoPulseUs(LIMP_PULSE_US);    // stop pulses: servo goes limp
       }
     }
     break;
@@ -174,6 +188,7 @@ ES_Event_t RunTreatServoService(ES_Event_t ThisEvent)
         if (StepToward(HOME_PULSE_US, RETURN_STEP_US))
         {
           DB_printf("TreatServo: back home\r\n");
+          ES_Timer_InitTimer(TREAT_SERVO_TIMER, SETTLE_HOME_MS); // then limp
           CurrentState = TreatServoIdle;
         }
         else
@@ -205,6 +220,9 @@ TreatServoServiceState_t QueryTreatServoService(void)
 static void StartDispense(void)
 {
   DB_printf("TreatServo: dispensing (+150 deg)\r\n");
+  // Pulses may be off (limp): re-drive the home pulse so the servo holds
+  // home again before the ramp starts moving it.
+  SetServoPulseUs(CurrentPulseUs);
   ES_Timer_InitTimer(TREAT_SERVO_TIMER, OUT_STEP_MS);   // first ramp step
 }
 
