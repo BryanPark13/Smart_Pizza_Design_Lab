@@ -30,7 +30,14 @@
                               final cut)
      The bar is split into CUT_NUM_BLOCKS blocks with a 1-pixel gap.
 
-   WELCOME / GAME_OVER clear the whole strip.
+   Pixels PIXEL_OVEN_START..PIXEL_OVEN_END (the last 15): OVEN fire
+     While OvenSM is cooking (StillRaw / Cooking / Burnt) these flicker
+     like flames (see the FIRE_ defines); off once the pan comes out.
+
+   WELCOME starts a rainbow scrolling through the visible pixels only
+   (cook bar -> cut bar -> oven as one continuous rainbow, hidden pixels
+   off; see the RAINBOW_ defines). It stops when GameManagerSM leaves
+   Welcome or the first game event arrives. GAME_OVER clears the strip.
 
  Hardware
    Data in <- RB13 / pin 24 (SDO2 via PPS). SPI2 is used only as a bit
@@ -62,7 +69,9 @@
 #include "NeoPixelStripService.h"
 #include "GameManagerSM.h"
 #include "SlicerSM.h"
+#include "OvenSM.h"
 #include "dbprintf.h"
+#include <stdlib.h>                 // rand() for the fire flicker
 
 /*----------------------------- Module Defines ----------------------------*/
 // Uncomment for bench testing from the terminal (see HandleTestKey)
@@ -90,6 +99,10 @@
 #define PIXEL_COOK_END        13u
 #define PIXEL_CUT_START       24u
 #define PIXEL_CUT_END         33u
+// Oven fire: the last OVEN_NUM_PIXELS pixels of the strip, inside the oven
+#define OVEN_NUM_PIXELS       25u
+#define PIXEL_OVEN_START      (NUM_PIXELS - OVEN_NUM_PIXELS)   // 75
+#define PIXEL_OVEN_END        (NUM_PIXELS - 1u)                // 89
 
 // Cook bar: the whole bar spans MAX_COOK_DISPLAY_MS, however long it is
 #define COOK_FIRST_PIXEL      PIXEL_COOK_START
@@ -112,6 +125,9 @@
 #if !((PIXEL_COOK_END < PIXEL_CUT_START) || (PIXEL_CUT_END < PIXEL_COOK_START))
 #error "NeoPixel: cook and cut bars overlap"
 #endif
+#if (PIXEL_OVEN_START <= PIXEL_COOK_END) || (PIXEL_OVEN_START <= PIXEL_CUT_END)
+#error "NeoPixel: oven pixels overlap the cook or cut bar"
+#endif
 #if (CUT_NUM_PIXELS < (2u * CUT_NUM_BLOCKS))
 #error "NeoPixel: cut bar too short, needs at least 2 pixels per block"
 #endif
@@ -119,6 +135,30 @@
 // Brightness: 0..255 per channel. Keep low: 180 LEDs at full white would
 // pull ~10 A. These levels are bright enough indoors.
 #define LEVEL                 40u
+
+// ---- Welcome rainbow: TUNE THESE ----
+// While GameManagerSM is in Welcome, a rainbow scrolls along the strip.
+// Each frame the colors shift RAINBOW_HUE_STEP (out of 256 = one full
+// color cycle), so one cycle takes 256 / STEP * FRAME_MS (~2.6 s here).
+// Each frame blocks ~2.6 ms to send, so keep FRAME_MS well above that.
+#define RAINBOW_FRAME_MS      30u    // ms between frames (30 ~ 33 fps)
+#define RAINBOW_HUE_STEP      3u     // hue shift per frame: bigger = faster
+// Only the visible pixels (cook bar, then cut bar, then oven) are lit; the
+// rainbow runs through them as one continuous strip, skipping the hidden
+// pixels in between, which stay off.
+#define RAINBOW_VISIBLE_PIXELS (COOK_NUM_PIXELS + CUT_NUM_PIXELS + OVEN_NUM_PIXELS)
+#define RAINBOW_SPAN_PIXELS   RAINBOW_VISIBLE_PIXELS // visible pixels per full rainbow (smaller = more repeats)
+#define RAINBOW_LEVEL         LEVEL  // brightness 0..255
+
+// ---- Oven fire: TUNE THESE ----
+// While OvenSM is cooking (StillRaw / Cooking / Burnt) the oven pixels show
+// a flickering fire: random sparks at the base heat up, rise and cool off.
+#define FIRE_FRAME_MS         40u    // ms between frames (~25 fps)
+#define FIRE_COOLING          55u    // higher = shorter, calmer flames (20..100)
+#define FIRE_SPARKING         120u   // chance of a new spark per frame, /255 (50..200)
+#define FIRE_LEVEL            60u    // brightness 0..255 at the hottest point
+#define FIRE_BASE_AT_START    1      // 1: base of the flame at PIXEL_OVEN_START,
+                                     // 0: base at PIXEL_OVEN_END
 
 /*------------------------------ Module Types -----------------------------*/
 typedef struct
@@ -137,6 +177,15 @@ static void ClearStrip(void);
 static void DrawCookBar(void);
 static void DrawCutBar(void);
 static bool HandleGameEvent(ES_Event_t ThisEvent);
+static void StartRainbow(void);
+static void StopRainbow(void);
+static void DrawRainbowFrame(void);
+static Color_t HueToColor(uint8_t Hue);
+static bool IsOvenCooking(void);
+static void StartFire(void);
+static void StopFire(void);
+static void DrawFireFrame(void);
+static Color_t HeatToColor(uint8_t Heat);
 #ifdef NEOPIXEL_TEST_KEYS
 static void HandleTestKey(char Key);                     
 static bool HandlePixelWalkKey(char Key);
@@ -164,6 +213,14 @@ static uint16_t CookElapsedMs;
 static uint8_t  CutsNeeded;     // 0 = cut bar off
 static uint8_t  CutsDone;
 
+// Welcome rainbow state
+static bool     RainbowOn;
+static uint8_t  RainbowOffset;  // hue of pixel 0; wraps at 256
+
+// Oven fire state
+static bool     FireOn;
+static uint8_t  FireHeat[OVEN_NUM_PIXELS];  // 0 cold .. 255 white hot; [0] = base
+
 /*------------------------------ Module Code ------------------------------*/
 
 /****************************************************************************
@@ -178,6 +235,8 @@ bool InitNeoPixelStripService(uint8_t Priority)
   InitStripHardware();
   CookActive = false;
   CutsNeeded = 0;
+  RainbowOn  = false;
+  FireOn     = false;
   ClearStrip();
   ShowStrip();                       // strip may power up with random colors
 
@@ -218,6 +277,10 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
   if (ES_NEW_KEY == ThisEvent.EventType)
   {
       // 'c' / 's' are the pixel walk, everything else the digit test keys
+    if (RainbowOn)
+    {
+      StopRainbow();        // test keys draw on a dark strip
+    }
     if (!HandlePixelWalkKey((char)ThisEvent.EventParam))
     {
       HandleTestKey((char)ThisEvent.EventParam);
@@ -226,17 +289,63 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
   }
 #endif
 
+  // Animation frame timer: shared by the welcome rainbow and the oven fire
+  // (never both at once: the rainbow ends before any cooking starts)
+  if ((ES_TIMEOUT == ThisEvent.EventType) &&
+      (NEOPIXEL_ANIM_TIMER == ThisEvent.EventParam))
+  {
+    if (RainbowOn)
+    {
+      if (QueryGameManagerSM() == Welcome)
+      {
+        DrawRainbowFrame();
+        ES_Timer_InitTimer(NEOPIXEL_ANIM_TIMER, RAINBOW_FRAME_MS);
+      }
+      else
+      {
+        StopRainbow();      // game is being set up: strip off until it starts
+      }
+    }
+    else if (FireOn)
+    {
+      if (IsOvenCooking())
+      {
+        DrawFireFrame();
+        ES_Timer_InitTimer(NEOPIXEL_ANIM_TIMER, FIRE_FRAME_MS);
+      }
+      else
+      {
+        StopFire();         // pan came out: oven goes dark
+      }
+    }
+    return ReturnEvent;
+  }
+
+  // Cook ticks only arrive while OvenSM is cooking: light the fire
+  if (!FireOn && !RainbowOn &&
+      ((COOK_TICK_RAW == ThisEvent.EventType) ||
+       (COOK_TICK == ThisEvent.EventType) ||
+       (COOK_TICK_BURNT == ThisEvent.EventType)) &&
+      IsOvenCooking())
+  {
+    StartFire();            // then fall through so the cook bar updates too
+  }
+
   // WELCOME and GAME_OVER come from GameManagerSM's ES_PostAll
   if ((WELCOME == ThisEvent.EventType) || (GAME_OVER == ThisEvent.EventType))
   {
     CookActive = false;
     CutsNeeded = 0;
-    ClearStrip();
-    ShowStrip();
+    FireOn     = false;
+    StopRainbow();          // stops the shared anim timer, clears the strip
     if (CurrentState != NPSS_InitPState)
     {
       CurrentState = (WELCOME == ThisEvent.EventType) ? NPSS_Welcome
                                                       : NPSS_GameOver;
+    }
+    if (WELCOME == ThisEvent.EventType)
+    {
+      StartRainbow();
     }
     return ReturnEvent;
   }
@@ -248,6 +357,7 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
       if (ES_INIT == ThisEvent.EventType)
       {
         CurrentState = NPSS_Welcome;
+        StartRainbow();     // in case WELCOME was posted before ES_INIT ran
       }
     }
     break;
@@ -255,7 +365,7 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
     case NPSS_Welcome:      // first game event means a game is running
     case NPSS_PlayGame:
     {
-      if (HandleGameEvent(ThisEvent))
+      if (HandleGameEvent(ThisEvent))   // also ends the rainbow if it runs
       {
         CurrentState = NPSS_PlayGame;
       }
@@ -337,8 +447,188 @@ static bool HandleGameEvent(ES_Event_t ThisEvent)
       return false;
   }
 
+  if (RainbowOn)
+  {
+    // first game event while the rainbow runs: drop the rainbow and redraw
+    // just the bars on a dark strip
+    RainbowOn = false;
+    ES_Timer_StopTimer(NEOPIXEL_ANIM_TIMER);
+    ClearStrip();
+    DrawCookBar();
+    DrawCutBar();
+  }
   ShowStrip();
   return true;
+}
+
+/* Welcome rainbow: start scrolling from the current offset */
+static void StartRainbow(void)
+{
+  RainbowOn = true;
+  DrawRainbowFrame();
+  ES_Timer_InitTimer(NEOPIXEL_ANIM_TIMER, RAINBOW_FRAME_MS);
+}
+
+/* Stop the rainbow (if running) and blank the strip */
+static void StopRainbow(void)
+{
+  RainbowOn = false;
+  ES_Timer_StopTimer(NEOPIXEL_ANIM_TIMER);
+  ClearStrip();
+  ShowStrip();
+}
+
+/* One rainbow frame over the visible pixels only. Visible pixel k (counting
+   through the cook bar, then on through the cut bar) gets hue
+   Offset + k * 256 / SPAN, so the rainbow flows from the end of the cook
+   bar straight into the start of the cut bar. Hidden pixels stay off.
+   The offset then advances so the colors run along. */
+static void DrawRainbowFrame(void)
+{
+  uint8_t i;
+  uint8_t k = 0;                    // index among visible pixels
+
+  ClearStrip();
+  for (i = PIXEL_COOK_START; i <= PIXEL_COOK_END; i++, k++)
+  {
+    Pixels[i] = HueToColor((uint8_t)(RainbowOffset +
+                           ((uint16_t)k * 256u) / RAINBOW_SPAN_PIXELS));
+  }
+  for (i = PIXEL_CUT_START; i <= PIXEL_CUT_END; i++, k++)
+  {
+    Pixels[i] = HueToColor((uint8_t)(RainbowOffset +
+                           ((uint16_t)k * 256u) / RAINBOW_SPAN_PIXELS));
+  }
+  for (i = PIXEL_OVEN_START; i <= PIXEL_OVEN_END; i++, k++)
+  {
+    Pixels[i] = HueToColor((uint8_t)(RainbowOffset +
+                           ((uint16_t)k * 256u) / RAINBOW_SPAN_PIXELS));
+  }
+  ShowStrip();
+  RainbowOffset = (uint8_t)(RainbowOffset - RAINBOW_HUE_STEP); // runs away from DIN
+}
+
+/* Color wheel: 0 red -> 85 green -> 170 blue -> 255 back to red,
+   scaled to RAINBOW_LEVEL. */
+static Color_t HueToColor(uint8_t Hue)
+{
+  Color_t  C;
+  uint16_t Up;
+  uint16_t Down;
+  uint8_t  Seg = Hue / 85u;                  // 0, 1, 2 (3 only at 255)
+  uint8_t  Pos = (uint8_t)(Hue - Seg * 85u); // 0..84
+
+  if (Seg > 2u)                              // hue 255: end of blue->red
+  {
+    Seg = 2u;
+    Pos = 85u;
+  }
+
+  Up   = ((uint16_t)Pos * 3u * RAINBOW_LEVEL) / 255u;
+  Down = RAINBOW_LEVEL - Up;
+
+  switch (Seg)
+  {
+    case 0:  C.R = (uint8_t)Down; C.G = (uint8_t)Up;   C.B = 0;             break;
+    case 1:  C.R = 0;             C.G = (uint8_t)Down; C.B = (uint8_t)Up;   break;
+    default: C.R = (uint8_t)Up;   C.G = 0;             C.B = (uint8_t)Down; break;
+  }
+  return C;
+}
+
+/* True while a pizza is in the oven cooking (OvenSM StillRaw / Cooking /
+   Burnt); false once the pan is pulled out or the oven is idle. */
+static bool IsOvenCooking(void)
+{
+  OvenSMState_t OvenState = QueryOvenSM();
+  return ((OvenState == StillRaw) || (OvenState == Cooking) ||
+          (OvenState == Burnt));
+}
+
+/* Light the oven fire from cold and start its frames */
+static void StartFire(void)
+{
+  uint8_t i;
+  for (i = 0; i < OVEN_NUM_PIXELS; i++)
+  {
+    FireHeat[i] = 0;
+  }
+  FireOn = true;
+  ES_Timer_InitTimer(NEOPIXEL_ANIM_TIMER, FIRE_FRAME_MS);
+}
+
+/* Put the fire out: oven pixels off, the bars are left as they are */
+static void StopFire(void)
+{
+  FireOn = false;
+  ES_Timer_StopTimer(NEOPIXEL_ANIM_TIMER);
+  FillPixels(PIXEL_OVEN_START, OVEN_NUM_PIXELS, OFF);
+  ShowStrip();
+}
+
+/* One fire frame (the classic "Fire2012" idea): every cell cools a little,
+   heat drifts up away from the base, a random spark sometimes flares near
+   the base, then each cell's heat becomes a black-red-orange-yellow color.
+   Only the oven pixels change, so the cook and cut bars stay as drawn. */
+static void DrawFireFrame(void)
+{
+  uint8_t  i;
+  uint16_t MaxCool = ((FIRE_COOLING * 10u) / OVEN_NUM_PIXELS) + 2u;
+
+  // 1) cool every cell
+  for (i = 0; i < OVEN_NUM_PIXELS; i++)
+  {
+    uint8_t Cool = (uint8_t)(rand() % MaxCool);
+    FireHeat[i] = (FireHeat[i] > Cool) ? (uint8_t)(FireHeat[i] - Cool) : 0u;
+  }
+
+  // 2) heat rises: each cell takes a blend of the two below it
+  for (i = OVEN_NUM_PIXELS - 1u; i >= 2u; i--)
+  {
+    FireHeat[i] = (uint8_t)(((uint16_t)FireHeat[i - 1u] +
+                             2u * FireHeat[i - 2u]) / 3u);
+  }
+
+  // 3) sometimes a new spark near the base
+  if ((uint8_t)(rand() % 256) < FIRE_SPARKING)
+  {
+    uint8_t  Cell = (uint8_t)(rand() % 3);
+    uint16_t Hot  = (uint16_t)FireHeat[Cell] + 160u + (uint16_t)(rand() % 96);
+    FireHeat[Cell] = (Hot > 255u) ? 255u : (uint8_t)Hot;
+  }
+
+  // 4) heat -> color on the oven pixels
+  for (i = 0; i < OVEN_NUM_PIXELS; i++)
+  {
+#if FIRE_BASE_AT_START
+    Pixels[PIXEL_OVEN_START + i] = HeatToColor(FireHeat[i]);
+#else
+    Pixels[PIXEL_OVEN_END - i]   = HeatToColor(FireHeat[i]);
+#endif
+  }
+  ShowStrip();
+}
+
+/* Heat 0..255 -> black, dark red, red, orange, yellow, scaled so the
+   hottest color is FIRE_LEVEL bright. */
+static Color_t HeatToColor(uint8_t Heat)
+{
+  Color_t  C;
+  uint8_t  T    = (uint8_t)(((uint16_t)Heat * 191u) / 255u); // 0..191
+  uint8_t  Ramp = (uint8_t)((T & 0x3Fu) << 2);                // 0..252 in band
+  uint16_t R, G, B;
+
+  if (T >= 128u)      { R = 255u; G = 255u; B = Ramp; }  // yellow -> white-ish
+  else if (T >= 64u)  { R = 255u; G = Ramp; B = 0u;   }  // red -> orange/yellow
+  else                { R = Ramp; G = 0u;   B = 0u;   }  // black -> red
+
+  // keep flames warm: cap blue so the top stays yellow, not white
+  B = B / 4u;
+
+  C.R = (uint8_t)((R * FIRE_LEVEL) / 255u);
+  C.G = (uint8_t)((G * FIRE_LEVEL) / 255u);
+  C.B = (uint8_t)((B * FIRE_LEVEL) / 255u);
+  return C;
 }
 
 /* Cook bar: fill up to the elapsed time (green, red once past the target),
