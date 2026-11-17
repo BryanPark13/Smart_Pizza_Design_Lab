@@ -44,7 +44,7 @@
 
 // ---- Knife positions
 #define KNIFE_UP_PULSE_US        DEG_TO_US(30)
-#define KNIFE_DOWN_PULSE_US      DEG_TO_US(120)
+#define KNIFE_DOWN_PULSE_US      DEG_TO_US(100)   // TUNE: lower = stops higher (was 120, hit the pan)
 
 
 // ---- Step sizes and step periods. Rising is faster than dropping so the
