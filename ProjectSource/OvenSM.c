@@ -48,10 +48,12 @@
 #define MIN_COOK_DURATION_MS     1000u    /* StillRaw -> Cooking */
 #define BURNT_THRESHOLD_PERCENT    50u    /* burnt at Target + 50% of Target */
 
-#define MAX_COOK_DISPLAY_S           15u    /* max time available on CookDisplay*/
+#define MAX_COOK_DISPLAY_S           12u    /* max time available on CookDisplay;
+                                               covers the latest burn point
+                                               (7 s target -> burnt at 10.5 s) */
 
 /* Pizza list: target cook times (whole seconds) come in pairs that each add
-   up to 16 s. At GAME_START the pairs are shuffled and each pair's order is
+   up to 10 s, so the average target is 5 s. At GAME_START the pairs are shuffled and each pair's order is
    flipped at random, so every game gets the same pizzas in a different
    order, and after every 2nd pizza every team has had the same total cook
    time. 5 pairs = 10 pizzas, more than a 60 s game can use. */
@@ -105,7 +107,7 @@ static bool     RandomSeeded = false;
 /* Each pair sums to 16 s */
 static const uint8_t PizzaPairs[NUM_PIZZA_PAIRS][2] = 
     {
-        { 6, 10 }, { 7, 9 }, { 8, 8 }, { 6, 10 }, { 7, 9 }
+        { 3, 7 }, { 4, 6 }, { 5, 5 }, { 3, 7 }, { 4, 6 }
     };
 static uint8_t PizzaList[PIZZA_LIST_LEN];   /* this game's targets, seconds */
 static uint8_t PizzaIndex = 0;                  /* next entry to use */
