@@ -51,7 +51,9 @@
 #define MIN_CUTS            2
 #define MAX_CUTS            4
 #define NUM_CUT_OPTIONS     (MAX_CUTS - MIN_CUTS + 1)   
-#define FINAL_CUT_HOLD_MS   3000      // FinalCutHoldTimer = 3 s
+#define FINAL_CUT_HOLD_MS   3000      // hold after final cut, no pizza waiting
+#define NEXT_CUT_WAIT_MS    1500      // hold after final cut, next pizza waiting
+                                      // (matches WAIT_NEW_PIZZA_MS in OvenSM)
  
 #define ADC_FULL_SCALE      1024u     // 10-bit ADC
 #define FULL_TURN_TENTHS    3600u
@@ -93,6 +95,7 @@ static uint8_t  CutBag[NUM_CUT_OPTIONS];    // shuffled 2, 3, 4
 static uint8_t  CutBagIndex;                // next entry to hand out
 static uint8_t  NumCuts;                    // cuts made on current pizza
 static uint16_t CutAngleArray[MAX_CUTS];    // tenths of a degree
+static uint16_t FinalCutTime;               // ES time of the last final cut
 
 
 /*------------------------------ Module Code ------------------------------*/
@@ -373,6 +376,20 @@ ES_Event_t RunSlicerSM(ES_Event_t ThisEvent)
                     CurrentState = SlicerIdle;
                 }
             }
+            else if ((ThisEvent.EventType == NEW_PIZZA_COOKED) &&
+                     (CookedNotCutCount == 1))
+            {
+                /* First pizza to arrive during a long (no pizza waiting) hold:
+                   shorten it so the next pizza is ready NEXT_CUT_WAIT_MS after
+                   the final cut, or right away if that time has passed. */
+                uint16_t Elapsed = (uint16_t)(ES_Timer_GetTime() - FinalCutTime);
+                ES_Timer_InitTimer(FINAL_CUT_HOLD_TIMER,
+                                   (Elapsed >= NEXT_CUT_WAIT_MS) ? 1
+                                       : (NEXT_CUT_WAIT_MS - Elapsed));
+                #ifdef SLICER_DEBUG
+                DB_printf("SlicerSM: NEW_PIZZA_COOKED during hold, shortening hold\r\n");
+                #endif
+            }
         }
         break;
 
@@ -493,7 +510,8 @@ static uint16_t CountsToTenths(uint16_t Counts)
    - tell the strip how many cuts were made
    - blink the cut LED
    - score the cuts and send FINAL_CUT_MADE + score to GameManagerSM
-   - start the 3 s hold timer
+   - start the hold timer: 1.5 s if another cooked pizza is waiting to be
+     cut, otherwise 3 s
 */
 static void MakeFinalCut(ES_EventType_t CutCountEvent)
 {
@@ -512,7 +530,9 @@ static void MakeFinalCut(ES_EventType_t CutCountEvent)
 #endif
     PostEvent(PostToGameManagerSM, FINAL_CUT_MADE, CutScore);
  
-    ES_Timer_InitTimer(FINAL_CUT_HOLD_TIMER, FINAL_CUT_HOLD_MS);
+    FinalCutTime = ES_Timer_GetTime();
+    ES_Timer_InitTimer(FINAL_CUT_HOLD_TIMER,
+                       (CookedNotCutCount > 0) ? NEXT_CUT_WAIT_MS : FINAL_CUT_HOLD_MS);
 }
 
 

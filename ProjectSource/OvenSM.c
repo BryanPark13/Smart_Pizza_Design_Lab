@@ -40,7 +40,7 @@
 
 
 #define TICK_PERIOD_MS            100u    /* CookTickTimer period */
-#define WAIT_NEW_PIZZA_MS        3000u    /* pause between pizzas */
+#define WAIT_NEW_PIZZA_MS        1500u    /* pause between pizzas */
 #define SOUND_TICK_PERIOD_MS     1000u    /* one tick sound per second */
 #define NUM_TICK_SOUNDS            12u    /* TICK01..TICK12 on sound board */
 

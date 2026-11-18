@@ -28,7 +28,7 @@
      more cuts than N      -> the whole fill, goal block included, turns RED
                               (SlicerSM ends the pizza at N cuts, so this
                               only shows up with the test keys)
-     PIZZA_CUT_DONE        -> cut bar off (SlicerSM sends it 3 s after the
+     PIZZA_CUT_DONE        -> cut bar off (SlicerSM sends it 1.5-3 s after the
                               final cut)
      The bar is split into CUT_NUM_BLOCKS blocks sized by CUT_BLOCK_LEN1..4,
      with CUT_GAP_PIXELS dark pixels only between blocks.
