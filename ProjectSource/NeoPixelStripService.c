@@ -44,7 +44,7 @@
 
    GAME_OVER (end of a played game) clears the bars and starts a
    celebration sparkle on the visible pixels until GameManagerSM leaves
-   GameOver (see the SPARKLE_ defines). An inactivity GAME_OVER (score 0)
+   GameOver (see the SPARKLE_ defines). An inactivity GAME_OVER (param 0)
    just leaves the strip dark.
 
  Hardware
@@ -410,9 +410,9 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
     }
     else if (ThisEvent.EventParam > 0u)
     {
-      StartSparkle();       // a real game ended (score > 0): celebrate
+      StartSparkle();       // game played to the end (param 1): celebrate
     }
-    // GAME_OVER with score 0 = inactivity timeout: strip stays dark
+    // GAME_OVER with param 0 = inactivity timeout: strip stays dark
     return ReturnEvent;
   }
 
