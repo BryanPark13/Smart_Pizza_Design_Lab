@@ -199,7 +199,7 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
                 #ifdef GM_DEBUG
                     DB_printf("GameManagerSM: inactivity timeout, SetupGame -> Welcome\r\n");
                 #endif
-                PostToAll(GAME_OVER, 0);
+                PostToAll(GAME_OVER, 0);    // 0 = quiet, no game-over sound
                 EnterWelcome();
             }
         }
@@ -483,8 +483,10 @@ static void EnterGameOver(bool DispenseTreat)
     ES_Timer_StopTimer(GAME_TICK_TIMER);
     ES_Timer_StopTimer(INACTIVITY_TIMER);
  
-    // Stop whatever is happening everywhere: LEDs off, servos safe, sound
-    PostToAll(GAME_OVER, TotalScore);
+    // Stop whatever is happening everywhere: LEDs off, servos safe, sound.
+    // Param: 1 = game played to the end (game-over sound + sparkle),
+    //        0 = inactivity timeout (end quietly, strip dark)
+    PostToAll(GAME_OVER, DispenseTreat ? 1 : 0);
  
     // Final score must reach the display before its GameOver screen,
     // because that screen draws the last UPDATE_SCORE it received

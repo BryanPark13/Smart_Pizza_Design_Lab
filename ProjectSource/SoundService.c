@@ -191,6 +191,13 @@ ES_Event_t RunSoundService(ES_Event_t ThisEvent)
     }
 #endif
 
+    /* GAME_OVER with param 0 = inactivity timeout: end quietly. Treat it
+       as STOP_SOUND so whatever is playing stops and nothing new starts. */
+    if ((ThisEvent.EventType == GAME_OVER) && (ThisEvent.EventParam == 0))
+    {
+        ThisEvent.EventType = STOP_SOUND;
+    }
+
     /* Which sound (if any) does this event ask for? */
     SoundID_t Requested = EventToSound(ThisEvent);
     uint8_t   TickNum = 0;
