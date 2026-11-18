@@ -48,9 +48,13 @@
 #define MIN_COOK_DURATION_MS     1000u    /* StillRaw -> Cooking */
 #define BURNT_THRESHOLD_PERCENT    50u    /* burnt at Target + 50% of Target */
 
-#define MAX_COOK_DISPLAY_S           12u    /* max time available on CookDisplay;
-                                               covers the latest burn point
-                                               (7 s target -> burnt at 10.5 s) */
+#define MAX_COOK_DISPLAY_MS      10500u   /* full cook bar on the strip. Ends at
+                                             the latest burn point (7 s target
+                                             -> burnt at 10.5 s), and puts a 7 s
+                                             target on the same pixel a 10 s one
+                                             had on the old 15 s bar (7/10 * 15).
+                                             Must match MAX_COOK_DISPLAY_MS in
+                                             NeoPixelStripService.c */
 
 /* Pizza list: target cook times (whole seconds) come in pairs that each add
    up to 10 s, so the average target is 5 s. At GAME_START the pairs are shuffled and each pair's order is
@@ -424,7 +428,7 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
             {
                 PostCookTick(COOK_TICK_BURNT);
 
-                if (CurrCookDuration < MAX_COOK_DISPLAY_S * 1000u)  
+                if (CurrCookDuration < MAX_COOK_DISPLAY_MS)  
                 {
                     AdvanceCookTick();
                 }    

@@ -17,8 +17,8 @@
      fill past blue        -> the whole fill, target included, turns RED
                               and keeps growing red
      NO_PIZZA              -> cook bar off
-     The bar spans MAX_COOK_DISPLAY_MS (12 s); with 13 pixels one pixel
-     is ~0.92 s, and it scales if the bar is resized.
+     The bar spans MAX_COOK_DISPLAY_MS (10.5 s); with 13 pixels one pixel
+     is ~0.81 s, and it scales if the bar is resized.
 
    Pixels PIXEL_CUT_START..PIXEL_CUT_END (default 45..89): CUT bar
      SLICER_READY(N)       -> clear, block N lit BLUE (N = TargetCuts, 2..4)
@@ -115,7 +115,7 @@
 // Cook bar: the whole bar spans MAX_COOK_DISPLAY_MS, however long it is
 #define COOK_FIRST_PIXEL      PIXEL_COOK_START
 #define COOK_NUM_PIXELS       (PIXEL_COOK_END - PIXEL_COOK_START + 1u)
-#define MAX_COOK_DISPLAY_MS  12000u  // must match MAX_COOK_DISPLAY_S * 1000 in OvenSM
+#define MAX_COOK_DISPLAY_MS  10500u  // must match MAX_COOK_DISPLAY_MS in OvenSM
 
 // Cut bar: one block per cut, sizes set by hand (TUNE CUT_BLOCK_LENx),
 // with CUT_GAP_PIXELS dark pixels only BETWEEN blocks. Blocks start at
