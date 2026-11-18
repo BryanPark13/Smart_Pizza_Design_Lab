@@ -171,6 +171,11 @@
 #define RAINBOW_SPAN_PIXELS   RAINBOW_VISIBLE_PIXELS // visible pixels per full rainbow (smaller = more repeats)
 #define RAINBOW_LEVEL         LEVEL  // brightness 0..255
 
+// Power-up stagger: keep the strip dark this long after reset so its current
+// doesn't add to the servos parking (knife at 0 ms, treat at 500 ms). Their
+// combined inrush can sag the shared 5 V and reset the PIC.
+#define STRIP_STARTUP_DELAY_MS 1000u
+
 // ---- Oven fire: TUNE THESE ----
 // While OvenSM is cooking (StillRaw / Cooking / Burnt) the oven pixels show
 // a flickering fire: random sparks at the base heat up, rise and cool off.
@@ -256,6 +261,7 @@ static uint8_t  CutsDone;
 
 // Welcome rainbow state
 static bool     RainbowOn;
+static bool     PowerUpDone;    // false until STRIP_STARTUP_DELAY_MS has passed
 static uint8_t  RainbowOffset;  // hue of pixel 0; wraps at 256
 
 // Oven fire state
@@ -341,6 +347,7 @@ ES_Event_t RunNeoPixelStripService(ES_Event_t ThisEvent)
   if ((ES_TIMEOUT == ThisEvent.EventType) &&
       (NEOPIXEL_ANIM_TIMER == ThisEvent.EventParam))
   {
+    PowerUpDone = true;     // first frame timeout ends the power-up hold
     if (RainbowOn)
     {
       if (QueryGameManagerSM() == Welcome)
@@ -531,6 +538,17 @@ static bool HandleGameEvent(ES_Event_t ThisEvent)
 static void StartRainbow(void)
 {
   RainbowOn = true;
+  if (!PowerUpDone)
+  {
+    // Just powered up: stay dark until STRIP_STARTUP_DELAY_MS after reset.
+    // The frame timer's timeout then draws the first frame. (The ES clock
+    // starts at 0 on reset, so GetTime is the time since power-up here.)
+    uint16_t Now = ES_Timer_GetTime();
+    ES_Timer_InitTimer(NEOPIXEL_ANIM_TIMER,
+                       (Now < STRIP_STARTUP_DELAY_MS)
+                           ? (uint16_t)(STRIP_STARTUP_DELAY_MS - Now) : 1u);
+    return;
+  }
   DrawRainbowFrame();
   ES_Timer_InitTimer(NEOPIXEL_ANIM_TIMER, RAINBOW_FRAME_MS);
 }

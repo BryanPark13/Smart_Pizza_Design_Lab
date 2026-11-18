@@ -29,8 +29,9 @@
 #include "dbprintf.h"
 
 /*----------------------------- Module Defines ----------------------------*/
-// Uncomment to dispense on key 't' from the terminal (bench testing)
-#define TREAT_SERVO_TEST_KEYS
+// Uncomment to dispense on key 't' from the terminal (bench testing).
+// Keep off in the arcade build: noise on the serial line could dispense.
+// #define TREAT_SERVO_TEST_KEYS
 
 #define SERVO_CHANNEL     2           // OC2 (legal OC2 pins: RA1 RB1 RB5 RB8 RB11)
 
@@ -64,6 +65,12 @@
 // (a stalled, always-holding servo can sag the shared 5 V). DISPENSE_TREAT
 // turns the pulse back on.
 #define SETTLE_HOME_MS    400
+
+// Power-up stagger: the knife servo parks at ES_INIT; wait this long before
+// parking the treat servo so the two inrush currents don't overlap and sag
+// the shared 5 V (which can reset the PIC). The strip waits longer still,
+// see STRIP_STARTUP_DELAY_MS in NeoPixelStripService.c.
+#define STARTUP_DELAY_MS  500
 #define LIMP_PULSE_US     0           // 0 = OC output held low, no pulses
 
 /*---------------------------- Module Functions ---------------------------*/
@@ -122,6 +129,12 @@ ES_Event_t RunTreatServoService(ES_Event_t ThisEvent)
     case TreatServo_InitPState:
     {
       if (ES_INIT == ThisEvent.EventType)
+      {
+        // Stay limp for now; park after STARTUP_DELAY_MS (see below)
+        ES_Timer_InitTimer(TREAT_SERVO_TIMER, STARTUP_DELAY_MS);
+      }
+      else if ((ES_TIMEOUT == ThisEvent.EventType) &&
+               (TREAT_SERVO_TIMER == ThisEvent.EventParam))
       {
         CurrentPulseUs = HOME_PULSE_US;
         SetServoPulseUs(CurrentPulseUs);   // park at home on power-up
