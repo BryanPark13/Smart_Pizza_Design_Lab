@@ -66,7 +66,11 @@
 
 #define IR_BEAM_PIN         PORTAbits.RA1   // pin 3 -> CookSM
 #define IR_PRESENT_LEVEL    1               // pin reads 1 when beam is seen
-#define IR_DEBOUNCE_COUNT   3       // consecutive matching samples required
+#define IR_DEBOUNCE_MS      50      // new beam state must hold this long (ms).
+                                    // Was 3 consecutive samples, only a few us
+                                    // at event-checker speed, so knife servo
+                                    // noise passed as a fake COOK_PAN_OUT and
+                                    // stopped the cook timer mid-cook.
 
 
 
@@ -479,15 +483,17 @@ bool Check4SoundComplete(void)
      COOK_PAN_IN  : beam present -> beam broken  (pan inserted)
      COOK_PAN_OUT : beam broken  -> beam present (pan removed)
  Notes
-   A new state only counts after IR_DEBOUNCE_COUNT consecutive matching
-   samples, which filters chatter as the pan edge passes through the beam.
+   A new state only counts after it has held for IR_DEBOUNCE_MS, which
+   filters chatter as the pan edge passes through the beam and electrical
+   noise (e.g. the knife servo moving during a cut).
    Requires InitIRBeamChecker to have been called first.
 ****************************************************************************/
 
 bool Check4IRBeam(void)
 {
   static uint8_t     SetupStep = 0;     // 0 = config pin, 1 = seed, 2 = run
-  static uint8_t     DebounceCount = 0;
+  static bool        ChangePending = false;  // reading differs from LastBeamState
+  static uint16_t    ChangeStartTime;        // when it started differing (ms)
   BeamState_t        CurrentState;
 
   if (SetupStep == 0)
@@ -516,11 +522,19 @@ bool Check4IRBeam(void)
 
   if (CurrentState == LastBeamState)
   {
-    DebounceCount = 0;                  // no change, or a glitch ended
+    ChangePending = false;              // no change, or a glitch ended
     return false;
   }
 
-  if (++DebounceCount < IR_DEBOUNCE_COUNT)
+  // Reading differs from the debounced state: it must stay different for
+  // IR_DEBOUNCE_MS before it counts (a glitch resets via the branch above)
+  if (!ChangePending)
+  {
+    ChangePending   = true;
+    ChangeStartTime = ES_Timer_GetTime();
+    return false;
+  }
+  if ((uint16_t)(ES_Timer_GetTime() - ChangeStartTime) < IR_DEBOUNCE_MS)
   {
     return false;                       // not stable long enough yet
   }
@@ -537,7 +551,7 @@ bool Check4IRBeam(void)
 #endif
 
   LastBeamState = CurrentState;
-  DebounceCount = 0;
+  ChangePending = false;
   return true;
 }
 
