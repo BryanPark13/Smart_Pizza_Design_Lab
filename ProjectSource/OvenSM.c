@@ -94,6 +94,8 @@ static OvenSMState_t CurrentState;
 static uint8_t MyPriority;
 
 static uint16_t CurrCookDuration;   /* ms since the pan went in */
+static uint16_t CookStartTime;      /* ES time (ms) when cooking started */
+static uint16_t NextSoundMs;        /* cook time of the next tick sound */
 static uint16_t TargetCookTime;     /* ms, the blue goal LED */
 static uint16_t BurntTime;          /* ms,  LED red beyond this point */
 static uint16_t CookScore;          /* points for the current pizza */
@@ -347,7 +349,9 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
             if (ThisEvent.EventType == COOK_PAN_OUT)  // transition to IdlePanOut state
             {
                 ES_Timer_StopTimer(COOK_TICK_TIMER);
- 
+
+                // Score the exact time the pan came out, not the last tick
+                CurrCookDuration = (uint16_t)(ES_Timer_GetTime() - CookStartTime);
                 CookScore = CalculateCookScore(/*IsBurnt=*/false);
 
                 PostEvent(PostToGameManagerSM, NEW_PIZZA_COOKED, CookScore);
@@ -524,6 +528,8 @@ static void CreateNewPizza(void)
 static void StartCooking(void)
 {
     CurrCookDuration = 0;
+    CookStartTime    = ES_Timer_GetTime();
+    NextSoundMs      = SOUND_TICK_PERIOD_MS;
     ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
     SetCookLight(true);     // pizza is in the oven
     CurrentState = StillRaw;
@@ -592,25 +598,32 @@ static void PostCookTick(ES_EventType_t TickType)
 
     if (TickType != COOK_TICK_RAW)
     {   
-        /* One sound per second. Cooking starts at MIN_COOK_DURATION_MS
-           (1000 ms), so the first sound is step 0 and the step never
-           goes negative. */
-        if (CurrCookDuration % SOUND_TICK_PERIOD_MS == 0)
+        /* One sound per second, on the first tick at or past each whole
+           second (the clock is real time, so it rarely lands exactly on
+           one). Cooking starts at MIN_COOK_DURATION_MS (1000 ms), so the
+           first sound is step 0 and the step never goes negative. */
+        if (CurrCookDuration >= NextSoundMs)
         {
             ES_Event_t SoundEvent;
             SoundEvent.EventType  = TickType;
             SoundEvent.EventParam =
                 (CurrCookDuration / SOUND_TICK_PERIOD_MS - 1) % NUM_TICK_SOUNDS;   /* 0..11 */
             PostToSoundService(SoundEvent);
+            NextSoundMs = (CurrCookDuration / SOUND_TICK_PERIOD_MS + 1u) *
+                          SOUND_TICK_PERIOD_MS;
         }
     }
 }
 
 
-/* Advance the cook clock one tick and restart the tick timer. */
+/* Read the cook clock from real elapsed time and restart the tick timer.
+   The clock used to add TICK_PERIOD_MS per tick, so any delay in handling a
+   tick (e.g. while a cut was being made) was lost: the strip paused and the
+   pizza silently cooked longer than shown. Measuring from CookStartTime
+   means a late tick just catches the clock up. */
 static void AdvanceCookTick(void)
 {
-    CurrCookDuration += TICK_PERIOD_MS;
+    CurrCookDuration = (uint16_t)(ES_Timer_GetTime() - CookStartTime);
     ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
 }
 
