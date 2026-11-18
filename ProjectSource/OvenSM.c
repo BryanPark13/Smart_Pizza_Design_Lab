@@ -80,6 +80,7 @@ static void PostCookTick(ES_EventType_t TickType);
 static void AdvanceCookTick(void);
 static void PostNewPizza(void);
 static void PostNoPizza(void);
+static void SetCookLight(bool On);
 static void PostEvent(bool (*PostFunc)(ES_Event_t), ES_EventType_t Type,
                       uint16_t Param);
 
@@ -305,7 +306,8 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
                    clears the fill and lights the same target LED blue. */
                 
                 ES_Timer_StopTimer(COOK_TICK_TIMER);
-                PostNewPizza();      
+                PostNewPizza();
+                SetCookLight(false);    // pan out, pizza no longer in oven
                 
                 #ifdef OVEN_SM_DEBUG
                 DB_printf("OvenSM: received COOK_PAN_OUT, state StillRaw -> ReadyPanOut\r\n");
@@ -351,6 +353,7 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
                 PostEvent(PostToGameManagerSM, NEW_PIZZA_COOKED, CookScore);
                 PostEvent(PostToSlicerSM,      NEW_PIZZA_COOKED, CookScore); // Only good pizza goes to SlicerSM
                 PostNoPizza();
+                SetCookLight(false);
                 
                 ES_Timer_InitTimer(WAIT_NEW_PIZZA_TIMER, WAIT_NEW_PIZZA_MS);
 
@@ -400,6 +403,7 @@ ES_Event_t RunOvenSM(ES_Event_t ThisEvent)
                 PostEvent(PostToGameManagerSM, NEW_PIZZA_COOKED, CookScore);
                 // Burnt pizza does NOT go to SlicerSM
                 PostNoPizza();
+                SetCookLight(false);
 
                 ES_Timer_InitTimer(WAIT_NEW_PIZZA_TIMER, WAIT_NEW_PIZZA_MS);
 
@@ -501,7 +505,8 @@ static void GeneratePizzaList(void)
 
 static void CreateNewPizza(void)
 /* Pick a new target cook time (whole seconds, so it lands on one LED) and
-   show it: blue goal LED on the strip, cook single LED on. */
+   show it: blue goal LED on the strip. (Cook single LED waits until the
+   pizza is actually in the oven, see StartCooking.) */
 {
     if (PizzaIndex >= PIZZA_LIST_LEN)
     {
@@ -520,6 +525,7 @@ static void StartCooking(void)
 {
     CurrCookDuration = 0;
     ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
+    SetCookLight(true);     // pizza is in the oven
     CurrentState = StillRaw;
 }
 
@@ -608,25 +614,34 @@ static void AdvanceCookTick(void)
     ES_Timer_InitTimer(COOK_TICK_TIMER, TICK_PERIOD_MS);
 }
 
-/* Post NEW_PIZZA event to NeoPixelStripService and CookSingleLEDService. */
+/* Post NEW_PIZZA event to NeoPixelStripService (pizza ready to cook). */
 static void PostNewPizza(void)
 {
     ES_Event_t PizzaEvent;
     PizzaEvent.EventType  = NEW_PIZZA;
     PizzaEvent.EventParam = TargetCookTime;
     PostToNeoPixelStripService(PizzaEvent);
-    PostToCookSingleLEDService(PizzaEvent);
 }
 
 
-/* Post NO_PIZZA event to NeoPixelStripService and CookSingleLEDService. */
+/* Post NO_PIZZA event to NeoPixelStripService. */
 static void PostNoPizza(void)
 {
     ES_Event_t PizzaEvent;
     PizzaEvent.EventType  = NO_PIZZA;
     PizzaEvent.EventParam = 0;
     PostToNeoPixelStripService(PizzaEvent);
-    PostToCookSingleLEDService(PizzaEvent);
+}
+
+
+/* Cook single LED follows the pizza actually being in the oven:
+   NEW_PIZZA turns it on, NO_PIZZA turns it off. */
+static void SetCookLight(bool On)
+{
+    ES_Event_t LightEvent;
+    LightEvent.EventType  = On ? NEW_PIZZA : NO_PIZZA;
+    LightEvent.EventParam = 0;
+    PostToCookSingleLEDService(LightEvent);
 }
 
 
