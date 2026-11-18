@@ -62,6 +62,12 @@
 // ---- right away. 1024 ADC counts = 360 deg, so 28 counts ~ 10 deg.
 #define KNIFE_ABORT_COUNTS       28
 #define PAN_FULL_TURN_COUNTS     1024
+
+// ---- ...and only if it STAYS turned this long. The knife servo's current
+// ---- surge as it starts can spike the analog angle reading by more than
+// ---- KNIFE_ABORT_COUNTS for a moment, which cancelled cuts with the pan
+// ---- untouched. A real turn lasts far longer; the drop takes ~390 ms.
+#define KNIFE_ABORT_CONFIRM_MS   50
  
  
 // ---- PWM hardware hookup
@@ -81,6 +87,7 @@ static void StartRising(void);
 static void PostCutComplete(uint16_t CutAngle);
 static void PostKnifeMotion(ES_EventType_t MotionEvent);
 static bool IsPizzaReadyToCut(void);
+static int16_t PanMovedSinceDrop(void);
 
 
 
@@ -94,6 +101,8 @@ static uint8_t MyPriority;
 
 static uint16_t CurrentPulse_us;   // where the servo is right now
 static uint16_t DropStartAngle;    // pan angle (ADC counts) when the drop began
+static bool     AbortPending;      // pan is past KNIFE_ABORT_COUNTS right now
+static uint16_t AbortStartTime;    // when it first got past (ms)
  
 
 /*------------------------------ Module Code ------------------------------*/
@@ -214,6 +223,7 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
                 #endif
 
                 DropStartAngle = QueryPanAngle();
+                AbortPending   = false;
                 TakeKnifeDropStep();
                 ES_Timer_InitTimer(KNIFE_STEP_TIMER, KNIFE_DROP_STEP_MS);
                 PostKnifeMotion(KNIFE_MOVING);     // cut LED on
@@ -231,6 +241,32 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
                 {
                     if (ThisEvent.EventParam == KNIFE_STEP_TIMER)
                     {
+                        // Checked every step (~1 ms) against the latest
+                        // filtered angle: abort only if the pan has stayed
+                        // turned for KNIFE_ABORT_CONFIRM_MS
+                        int16_t Moved = PanMovedSinceDrop();
+                        if ((Moved > KNIFE_ABORT_COUNTS) || (Moved < -KNIFE_ABORT_COUNTS))
+                        {
+                            if (!AbortPending)
+                            {
+                                AbortPending   = true;
+                                AbortStartTime = ES_Timer_GetTime();
+                            }
+                            else if ((uint16_t)(ES_Timer_GetTime() - AbortStartTime) >=
+                                     KNIFE_ABORT_CONFIRM_MS)
+                            {
+                                #ifdef KNIFE_DEBUG
+                                DB_printf("KnifeSM: pan moved %d counts, abort KnifeDropping\r\n", Moved);
+                                #endif
+                                StartRising();
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            AbortPending = false;   // was a spike: keep cutting
+                        }
+
                         if (TakeKnifeDropStep() == false)
                         {
                             // self-loop: keep dropping
@@ -252,25 +288,10 @@ ES_Event_t RunKnifeSM(ES_Event_t ThisEvent)
                 }
                 break;
  
-                case CUT_PAN_MOVED:     // param = pan angle, ADC counts
-                {
-                    // wrap-aware distance from where the drop started
-                    int16_t Moved = (int16_t)ThisEvent.EventParam -
-                                    (int16_t)DropStartAngle;
-                    if (Moved >  PAN_FULL_TURN_COUNTS / 2) { Moved -= PAN_FULL_TURN_COUNTS; }
-                    if (Moved < -PAN_FULL_TURN_COUNTS / 2) { Moved += PAN_FULL_TURN_COUNTS; }
+                // CUT_PAN_MOVED is no longer acted on here: one spiky event
+                // used to abort the cut. The step handler above checks the
+                // angle every step instead and needs the turn to persist.
 
-                    if ((Moved > KNIFE_ABORT_COUNTS) || (Moved < -KNIFE_ABORT_COUNTS))
-                    {
-                        #ifdef KNIFE_DEBUG
-                        DB_printf("KnifeSM: pan moved %d counts, abort KnifeDropping\r\n", Moved);
-                        #endif
-                        StartRising();
-                    }
-                    // smaller changes are noise or a bump: keep cutting
-                }
-                break;
- 
                 default:
                     break;
             }
@@ -404,6 +425,16 @@ static bool TakeKnifeDropStep(void)
 static bool TakeKnifeRiseStep(void)
 {
     return StepToward(KNIFE_UP_PULSE_US, KNIFE_RISE_STEP_US);
+}
+
+/* Wrap-aware distance (ADC counts) the pan has turned since the drop
+   started, using the latest filtered angle from EventCheckers. */
+static int16_t PanMovedSinceDrop(void)
+{
+    int16_t Moved = (int16_t)QueryPanAngle() - (int16_t)DropStartAngle;
+    if (Moved >  PAN_FULL_TURN_COUNTS / 2) { Moved -= PAN_FULL_TURN_COUNTS; }
+    if (Moved < -PAN_FULL_TURN_COUNTS / 2) { Moved += PAN_FULL_TURN_COUNTS; }
+    return Moved;
 }
 
 /* Post CUT_COMPLETE to SlicerSM and SoundService */
