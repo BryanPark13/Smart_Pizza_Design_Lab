@@ -33,6 +33,7 @@
 #include "TreatServoService.h"
 
 #include "ServoPWM.h"
+#include "EventCheckers.h"      // QueryPanAngle
 
 /*----------------------------- Module Defines ----------------------------*/
 // Use keypress to simulate events received, for debugging
@@ -49,6 +50,11 @@
 #define INACTIVITY_TIME    (20 * ONE_SEC)  // ms
 #define GAMEOVER_HOLD_TIME (20 * ONE_SEC)  // ms
 
+// A pan turn only counts as activity once it moves this far from where it
+// last counted. 1024 ADC counts = 360 deg, so 43 counts ~ 15 deg.
+#define PAN_ACTIVITY_COUNTS   43
+#define PAN_FULL_TURN_COUNTS  1024
+
 // Score limits (4-digit display, no minus sign)
 #define MIN_SCORE          0
 #define MAX_SCORE          9999
@@ -62,7 +68,7 @@ static void PostEvent(bool (*PostFunc)(ES_Event_t), ES_EventType_t Type,
 static void PostToAll(ES_EventType_t Type, uint16_t Param);
 static void PostToGDSNewState(GameManagerSMState_t NewState);
 static void AddToTotalScore(uint16_t Points);
-static bool IsPlayerActivity(ES_EventType_t Type);
+static bool IsPlayerActivity(ES_Event_t ThisEvent);
 static void InitServoPWM(void);
 
 #ifdef GM_TEST_KEYS
@@ -89,6 +95,7 @@ static uint8_t  TimeLeft;           // seconds left in the game
 static uint16_t TotalScore;
 static uint8_t  NumPizzasCooked;
 static uint8_t  NumPizzasCut;
+static uint16_t ActivityPanAngle;   // pan angle (counts) when a turn last counted
 
 /*------------------------------ Module Code ------------------------------*/
 
@@ -268,7 +275,7 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
             {
                 EnterGameOver(false);      
             }
-            else if (IsPlayerActivity(ThisEvent.EventType))  //User input resets inactivity timer
+            else if (IsPlayerActivity(ThisEvent))  //User input resets inactivity timer
             {
                 #ifdef GM_DEBUG
                 DB_printf("GameManagerSM: %s, reset inactivity timer\r\n", ActivityName(ThisEvent.EventType));
@@ -365,11 +372,31 @@ static void PostToGDSNewState(GameManagerSMState_t NewState)
 }
 
 
-/* Events that are considered player activity to reset inactivity timer */
-static bool IsPlayerActivity(ES_EventType_t Type)
+/* Events that are considered player activity to reset inactivity timer.
+   CUT_PAN_MOVED fires on every ~2 deg change, which sensor jitter (servo /
+   strip noise on the analog line) can cause with nobody touching the pan.
+   So a pan turn only counts once it is PAN_ACTIVITY_COUNTS away from where
+   it was the last time it counted. */
+static bool IsPlayerActivity(ES_Event_t ThisEvent)
 {
+    ES_EventType_t Type = ThisEvent.EventType;
+
+    if (Type == CUT_PAN_MOVED)      // param = pan angle, ADC counts
+    {
+        int16_t Delta = (int16_t)ThisEvent.EventParam - (int16_t)ActivityPanAngle;
+        if (Delta >  PAN_FULL_TURN_COUNTS / 2) { Delta -= PAN_FULL_TURN_COUNTS; }
+        if (Delta < -PAN_FULL_TURN_COUNTS / 2) { Delta += PAN_FULL_TURN_COUNTS; }
+
+        if ((Delta >= PAN_ACTIVITY_COUNTS) || (Delta <= -PAN_ACTIVITY_COUNTS))
+        {
+            ActivityPanAngle = ThisEvent.EventParam;
+            return true;
+        }
+        return false;
+    }
+
     return ((Type == COOK_PAN_IN)   || (Type == COOK_PAN_OUT) ||
-            (Type == CUT_BTN_PRESS) || (Type == CUT_PAN_MOVED));
+            (Type == CUT_BTN_PRESS));
 }
 
 static const char *ActivityName(ES_EventType_t Type)
@@ -479,6 +506,7 @@ static void EnterPlayGame(void)
  
     ES_Timer_InitTimer(GAME_TICK_TIMER, ONE_SEC);
     ES_Timer_InitTimer(INACTIVITY_TIMER, INACTIVITY_TIME);
+    ActivityPanAngle = QueryPanAngle();     // measure pan turns from here
 }
 
 static void EnterGameOver(bool DispenseTreat)
