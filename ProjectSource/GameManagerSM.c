@@ -285,6 +285,16 @@ ES_Event_t RunGameManagerSM(ES_Event_t ThisEvent)
             {
                 EnterWelcome();
             }
+            else if (ThisEvent.EventType == START_BTN_PRESS)
+            {
+                // Player skips the game-over screen: back to Welcome now.
+                // A treat already dispensing still finishes (TreatServo
+                // ignores WELCOME).
+                #ifdef GM_DEBUG
+                    DB_printf("GameManagerSM: START_BTN_PRESS, GameOver -> Welcome\r\n");
+                #endif
+                EnterWelcome();
+            }
         }
         break;
 

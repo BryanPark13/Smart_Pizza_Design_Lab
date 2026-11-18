@@ -78,7 +78,7 @@ static const char *const SoundFile[NUM_SOUNDS] =
 /* Higher number wins. New sound plays if its priority >= current. */
 static const uint8_t SoundPriority[NUM_SOUNDS] =
 {
-    0,   /* SND_WELCOME  */
+    0,   /* SND_WELCOME  - lowest, but always interrupts (see SpeakerBusy) */
     5,   /* SND_CD3      */
     5,   /* SND_CD2      */
     5,   /* SND_CD1      */
@@ -250,6 +250,9 @@ ES_Event_t RunSoundService(ES_Event_t ThisEvent)
                         /* we interrupted it: start the new sound, tell nobody */
                         StartSound(PendingSound, PendingTickNum);
                         PendingSound = SND_NONE;
+                        /* the stop is done; the new sound must still report
+                           SOUND_COMPLETE (keeps the welcome loop going) */
+                        StopRequested = false;
                     }
                     else
                     {
@@ -298,7 +301,11 @@ ES_Event_t RunSoundService(ES_Event_t ThisEvent)
                     SoundID_t Active = (PendingSound != SND_NONE) ?
                                        PendingSound : CurrentSound;
  
-                    if (SoundPriority[Requested] >= SoundPriority[Active])
+                    /* WELCOME only arrives when GameManagerSM enters
+                       Welcome, so it always wins: the sound must match the
+                       state (e.g. start pressed during the game-over sound) */
+                    if ((SoundPriority[Requested] >= SoundPriority[Active]) ||
+                        (Requested == SND_WELCOME))
                     {
                         if (PendingSound == SND_NONE)
                         {
